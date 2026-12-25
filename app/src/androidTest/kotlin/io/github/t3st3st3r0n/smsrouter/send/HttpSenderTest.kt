@@ -87,15 +87,17 @@ class HttpSenderTest {
         val alias = "future-test"
         val keys = TestStorage.androidKeys()
         try {
-            KeyPairGenerator.getInstance("RSA", "AndroidKeyStore").apply {
+            KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {
                 initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                    .setDigests("SHA-256", "SHA-384", "SHA-512")
-                    .setSignaturePaddings("PKCS1", "PSS")
+                    // Android TLS passes the already hashed handshake to the signing key.
+                    .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256)
                     .setCertificateNotBefore(Date(tomorrow))
                     .setCertificateNotAfter(Date(tomorrow + TestStorage.DAY))
                     .build())
                 generateKeyPair()
             }
+            val cert = keys.getCertificate(alias) as java.security.cert.X509Certificate
+            assertThrows(java.security.cert.CertificateNotYetValidException::class.java) { cert.checkValidity() }
             val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
             managers.init(keys, null)
             val tls = SSLContext.getInstance("TLS")

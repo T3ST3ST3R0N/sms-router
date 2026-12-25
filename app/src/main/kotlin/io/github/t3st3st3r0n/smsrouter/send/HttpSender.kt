@@ -41,7 +41,15 @@ internal class Attempt {
     fun abort() {
         aborted = true
         // Some platform implementations block disconnect until a read returns.
-        close?.let { cleanup.execute(it) }
+        close?.let { action ->
+            cleanup.execute {
+                try {
+                    action.run()
+                } catch (_: Exception) {
+                    // The network worker also closes the connection when it exits.
+                }
+            }
+        }
     }
 
     /** The body is optional retry advice. Reading or closing it cannot undo the server's status. */
