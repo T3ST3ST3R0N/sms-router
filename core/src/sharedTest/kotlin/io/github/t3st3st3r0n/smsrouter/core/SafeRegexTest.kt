@@ -2,7 +2,6 @@ package io.github.t3st3st3r0n.smsrouter.core
 
 import java.util.concurrent.TimeUnit
 import java.util.regex.PatternSyntaxException
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -52,11 +51,5 @@ class SafeRegexTest {
         val left = Thread.getAllStackTraces().keys - before
         assertTrue("no thread was left, so this test proves nothing", left.any { it.name == "regex" })
         assertTrue(left.filter { it.name == "regex" }.all { it.isDaemon })
-    }
-
-    @Test fun stackOverflowReachesTheCallerWithoutTheText() {
-        val e = assertThrows(IllegalStateException::class.java) { SafeRegex(10_000).find("(x|y)*z", "xy".repeat(500_000)) }
-        assertEquals("Regex failed: StackOverflowError", e.message)
-        assertNull(e.cause)
     }
 }

@@ -28,6 +28,7 @@ class SafeRegex(val timeoutMs: Long = 500, private val nanoTime: () -> Long = Sy
      *
      * Throws [RegexTimeout] after the time limit, or at once while the pattern is refused,
      * [PatternSyntaxException] for a bad pattern, and [IllegalStateException] if the match fails in another way.
+     * On Android, a text far longer than any SMS can run out of memory for backtracking, which looks like no match.
      */
     fun find(pattern: String, text: String): Boolean {
         val since = slow[pattern]
