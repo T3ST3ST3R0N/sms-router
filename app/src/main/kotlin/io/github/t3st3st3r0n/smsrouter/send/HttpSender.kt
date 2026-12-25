@@ -6,7 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.*
 import java.security.cert.CertificateException
-import javax.net.ssl.SSLHandshakeException
+import java.util.concurrent.*
 import javax.net.ssl.SSLPeerUnverifiedException
 
 sealed interface SendResult {
@@ -21,20 +21,79 @@ enum class Problem { OFFLINE, DNS, REFUSED, TIMEOUT, CERTIFICATE, PROXY, HTTP_BL
 
 internal class Response(val answer: SendResult.Answered, val location: String?)
 
+/** One budget across DNS, connect, writes, response and all redirects. */
+internal class Attempt {
+    @Volatile private var aborted = false
+    @Volatile private var close: Runnable? = null
+    @Volatile var received: SendResult.Answered? = null
+        private set
+
+    fun beginHop() {
+        received = null
+        if (aborted) throw SocketTimeoutException()
+    }
+
+    fun watch(action: Runnable) {
+        close = action
+        if (aborted) throw SocketTimeoutException()
+    }
+
+    fun abort() {
+        aborted = true
+        // Some platform implementations block disconnect until a read returns.
+        close?.let { cleanup.execute(it) }
+    }
+
+    /** The body is optional retry advice. Reading or closing it cannot undo the server's status. */
+    fun response(code: Int, retryAfter: String?, location: String?, body: () -> String): Response {
+        val headers = SendResult.Answered(code, retryAfter, "")
+        if (code != 407) received = headers
+        val answer = try {
+            headers.copy(body = body())
+        } catch (_: Exception) {
+            headers
+        }
+        return Response(answer, location)
+    }
+
+    private companion object {
+        val cleanup = Executors.newFixedThreadPool(2)
+    }
+}
+
 class HttpSender {
     fun send(r: HttpRequest, timeoutSec: Int, proxy: Proxy?): SendResult {
+        val attempt = Attempt()
+        val task = try {
+            network.submit(Callable { exchange(r, timeoutSec * 1000, proxy, attempt) })
+        } catch (_: RejectedExecutionException) {
+            return SendResult.NoAnswer(Problem.TIMEOUT)
+        }
+        try {
+            return task.get(timeoutSec.toLong(), TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            return attempt.received ?: SendResult.NoAnswer(Problem.TIMEOUT)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return attempt.received ?: SendResult.NoAnswer(Problem.OTHER)
+        } finally {
+            if (task.cancel(true)) attempt.abort()
+        }
+    }
+
+    private fun exchange(r: HttpRequest, timeout: Int, proxy: Proxy?, attempt: Attempt): SendResult {
         try {
             var url = URL(r.url)
             require(url.protocol == "http" || url.protocol == "https")
             if (url.protocol == "http" && !android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(url.host)) {
                 return SendResult.NoAnswer(Problem.HTTP_BLOCKED)
             }
-            val timeout = timeoutSec * 1000
             repeat(6) { hop ->
+                attempt.beginHop()
                 val response = if (proxy != null || r.headers.any { h -> h.second.any { it.code > 127 } }) {
-                    SocketRequest.exchange(url, r, timeout, proxy)
+                    SocketRequest.exchange(url, r, timeout, proxy, attempt)
                 } else {
-                    direct(url, r, timeout)
+                    direct(url, r, timeout, attempt)
                 }
                 val answer = response.answer
                 if (answer.code == 407 && proxy != null) return SendResult.NoAnswer(Problem.PROXY)
@@ -46,15 +105,15 @@ class HttpSender {
                 url = next
             }
         } catch (e: Exception) {
-            val kind = problem(e, proxy != null)
-            return SendResult.NoAnswer(kind)
+            return attempt.received ?: SendResult.NoAnswer(problem(e, proxy != null))
         }
         return SendResult.NoAnswer(Problem.OTHER)
     }
 
-    private fun direct(url: URL, r: HttpRequest, timeout: Int): Response {
+    private fun direct(url: URL, r: HttpRequest, timeout: Int, attempt: Attempt): Response {
         val c = url.openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection
         try {
+            attempt.watch { c.disconnect() }
             c.connectTimeout = timeout
             c.readTimeout = timeout
             c.instanceFollowRedirects = false
@@ -68,12 +127,18 @@ class HttpSender {
             }
             val code = c.responseCode
             require(code in 100..599)
-            val stream = if (code >= 400) c.errorStream else c.inputStream
-            val body = stream?.use { it.limitedText() }.orEmpty()
-            return Response(SendResult.Answered(code, c.getHeaderField("Retry-After"), body), c.getHeaderField("Location"))
+            return attempt.response(code, c.getHeaderField("Retry-After"), c.getHeaderField("Location")) {
+                val stream = if (code >= 400) c.errorStream else c.inputStream
+                stream?.use { it.limitedText() }.orEmpty()
+            }
         } finally {
             c.disconnect()
         }
+    }
+
+    private companion object {
+        // Four active sends plus bounded headroom for timed-out platform calls still unwinding.
+        val network = ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS, SynchronousQueue())
     }
 }
 
@@ -104,7 +169,7 @@ internal fun InputStream.copyLimited(out: ByteArrayOutputStream, count: Int) {
 
 internal fun problem(e: Exception, viaProxy: Boolean): Problem = when {
     generateSequence<Throwable>(e) { it.cause }.take(12).any {
-        it is SSLHandshakeException || it is SSLPeerUnverifiedException || it is CertificateException
+        it is SSLPeerUnverifiedException || it is CertificateException || it is java.security.cert.CertPathValidatorException
     } -> Problem.CERTIFICATE
     e is SocketTimeoutException -> Problem.TIMEOUT
     viaProxy -> Problem.PROXY

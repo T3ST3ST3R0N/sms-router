@@ -137,6 +137,21 @@ class DbTest {
         assertTrue(Settings.databaseDamagedAt > 0)
     }
 
+    @Test fun versionOneUpgradeKeepsStoredSms() {
+        val db = storage.open()
+        val message = sms("sample pending")
+        MessageStore(db).acceptBroadcast(message)
+        db.transaction {
+            it.execSQL("DROP TABLE IF EXISTS rule_retry")
+            it.version = 1
+        }
+        db.close()
+        val upgraded = MessageStore(storage.open())
+        assertEquals(listOf(message), upgraded.unevaluated())
+        assertTrue(upgraded.ruleRetries().isEmpty())
+        assertEquals(0L, Settings.databaseDamagedAt)
+    }
+
     @Test fun newerDatabaseIsRefusedAndStays() {
         val db = storage.open()
         MessageStore(db).acceptBroadcast(sms("a"))

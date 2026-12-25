@@ -10,7 +10,7 @@ object Pipeline {
     private var runner: Runner? = null
 
     /** Store first. A process death during the first attempt must leave another wakeup behind. */
-    fun kick(c: Context, waitMs: Long = 0) {
+    fun kick(c: Context, waitMs: Long = 0): CompletableFuture<RunSummary> {
         val task = enqueue(c)
         if (waitMs > 0) {
             try {
@@ -19,6 +19,7 @@ object Pipeline {
                 // Keep sending after the broadcast finishes when Android lets us.
             }
         }
+        return task
     }
 
     fun runNow(c: Context): RunSummary = enqueue(c).get()
@@ -26,14 +27,15 @@ object Pipeline {
     internal fun fromJob(c: Context) = enqueue(c, fromJob = true).get()
 
     @Synchronized
-    private fun enqueue(c: Context, fromJob: Boolean = false): Future<RunSummary> {
+    private fun enqueue(c: Context, fromJob: Boolean = false): CompletableFuture<RunSummary> {
         val app = c.applicationContext as App
         if (!fromJob) SendJob.schedule(app, 10000)
-        return worker.submit(Callable {
+        return CompletableFuture.supplyAsync({
             val network = app.getSystemService(ConnectivityManager::class.java)!!
             val active = runner ?: Runner(app.messages, app.config, System::currentTimeMillis,
                 { network.activeNetwork != null }, HttpSender()::send).also { runner = it }
-            val result = active.run()
+            active.start()
+        }, worker).thenCompose { it }.thenApplyAsync({ result ->
             synchronized(this) {
                 val now = System.currentTimeMillis()
                 val next = app.messages.nextAt(now)
@@ -44,6 +46,6 @@ object Pipeline {
                 }
             }
             result
-        })
+        }, worker)
     }
 }

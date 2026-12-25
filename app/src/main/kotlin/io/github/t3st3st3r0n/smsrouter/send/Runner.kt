@@ -6,7 +6,7 @@ import io.github.t3st3st3r0n.smsrouter.core.*
 import io.github.t3st3st3r0n.smsrouter.data.*
 import io.github.t3st3st3r0n.smsrouter.data.ConfigStore.Target
 import java.time.ZoneId
-import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -21,9 +21,18 @@ internal class Runner(
 ) {
     private val regex = SafeRegex(nanoTime = SystemClock::elapsedRealtimeNanos)
 
-    internal fun evaluate(messages: List<Message> = store.unevaluated(), check: (RuleEngine, Message) -> List<RuleResult>) {
-        val engine = RuleEngine(ZoneId.systemDefault(), regex)
-        for (message in messages) {
+    private val tails = mutableMapOf<String, CompletableFuture<Unit>>()
+
+    internal fun evaluate(
+        messages: List<Message> = store.unevaluated(),
+        retries: Map<String, List<MessageStore.RuleRetry>> = store.ruleRetries(),
+        check: (RuleEngine, Message) -> List<RuleResult>,
+    ) {
+        val zone = ZoneId.systemDefault()
+        // Give messages refused during cooldown a turn before the one that exhausted the time limit.
+        for (message in messages.sortedBy { retries[it.id]?.maxOf { retry -> retry.attempts } ?: 0 }) {
+            val original = retries[message.id]?.first()?.zone
+            val engine = RuleEngine(original?.let { ZoneId.of(it) } ?: zone, regex)
             val results = try {
                 check(engine, message)
             } catch (_: InterruptedException) {
@@ -36,44 +45,39 @@ internal class Runner(
         }
     }
 
+    fun run(): RunSummary = start().get()
+
+    /** Serialize evaluation and dispatch, never the network wait. Each destination has its own chain. */
     @Synchronized
-    fun run(): RunSummary {
-        // Do not apply a stale empty rule list to a message received after setup.
+    fun start(): CompletableFuture<RunSummary> {
         val messages = store.unevaluated()
         val rules = config.rules()
         if (rules.isNotEmpty() || Settings.databaseDamagedAt == 0L) {
-            evaluate(messages) { engine, message -> engine.evaluate(rules, message) }
+            val retries = store.ruleRetries()
+            evaluate(messages, retries) { engine, message ->
+                val retry = retries[message.id]
+                val selected = if (retry == null) rules else rules.filter { rule -> retry.any { it.ruleId == rule.id } }
+                engine.evaluate(selected, message)
+            }
         }
         val sent = AtomicInteger()
         val failed = AtomicInteger()
-        val groups = store.due(now()).groupBy { it.destinationId }
-        val tasks = groups.values.map { deliveries ->
-            Callable { deliver(deliveries, sent, failed) }
-        }
-        // Wait for all groups even if one failed. A second run must never race a late worker.
-        val futures = tasks.map { pool.submit(it) }
-        var interrupted = false
-        var failure: Exception? = null
-        for (future in futures) {
-            while (true) {
-                try {
-                    future.get()
-                    break
-                } catch (_: InterruptedException) {
-                    interrupted = true
-                } catch (e: java.util.concurrent.ExecutionException) {
-                    failure = e
-                    break
-                }
+        val tasks = store.dueDestinations(now()).map { id ->
+            val previous = tails[id] ?: CompletableFuture.completedFuture(Unit)
+            val task = previous.handleAsync({ _, _ -> deliver(id, sent, failed) }, pool)
+            tails[id] = task
+            task.whenComplete { _, _ ->
+                synchronized(this) { tails.remove(id, task) }
             }
         }
-        if (interrupted) Thread.currentThread().interrupt()
-        failure?.let { throw it }
-        return RunSummary(sent.get(), failed.get(), store.counts().waiting)
+        return CompletableFuture.allOf(*tasks.toTypedArray()).thenApply {
+            RunSummary(sent.get(), failed.get(), store.counts().waiting)
+        }
     }
 
-    private fun deliver(group: List<Delivery>, sent: AtomicInteger, failed: AtomicInteger) {
-        val id = group.first().destinationId
+    private fun deliver(id: String, sent: AtomicInteger, failed: AtomicInteger) {
+        // Refresh after the previous run. It may have sent or postponed the entire group.
+        val group = store.due(now(), id).sortedBy { it.attempts }
         for (delivery in group) {
             val destination = when (val target = config.target(delivery)) {
                 Target.Finished -> continue
@@ -89,9 +93,13 @@ internal class Runner(
                 is Target.Ready -> target.destination
             }
             if (!online()) return
-            val request = RequestBuilder.build(
-                destination, delivery.textTemplate, delivery.message, Build.MODEL, ZoneId.of(delivery.zone),
-            )
+            val request = try {
+                RequestBuilder.build(destination, delivery.textTemplate, delivery.message, Build.MODEL, ZoneId.of(delivery.zone))
+            } catch (_: Exception) {
+                // Template errors may contain private values. Only persist a stable category.
+                store.markRetry(delivery.id, now() + RetryPolicy.delayMs(delivery.attempts + 1), "REQUEST")
+                continue
+            }
             when (val result = send(request, destination.timeoutSec, destination.proxy)) {
                 is SendResult.NoAnswer -> {
                     if (result.kind == Problem.OFFLINE || !online()) return

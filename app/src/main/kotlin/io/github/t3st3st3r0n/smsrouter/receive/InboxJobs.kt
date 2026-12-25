@@ -16,8 +16,8 @@ object InboxJobs {
     fun scheduleAll(c: Context) {
         val scheduler = c.getSystemService(JobScheduler::class.java)!!
         val service = ComponentName(c, InboxJob::class.java)
-        if (scheduler.getPendingJob(HOURLY) == null) {
-            scheduler.schedule(JobInfo.Builder(HOURLY, service).setPeriodic(3600000).build())
+        if (scheduler.getPendingJob(HOURLY)?.isPersisted != true) {
+            scheduler.schedule(JobInfo.Builder(HOURLY, service).setPersisted(true).setPeriodic(3600000).build())
         }
         if (scheduler.getPendingJob(CHANGE) == null) listen(c)
         scheduler.schedule(JobInfo.Builder(CHECK, service).setMinimumLatency(0).build())

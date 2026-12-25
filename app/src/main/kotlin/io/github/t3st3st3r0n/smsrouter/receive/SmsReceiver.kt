@@ -20,7 +20,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Intents.SMS_RECEIVED_ACTION) return
         val now = System.currentTimeMillis()
         val app = context.applicationContext as App
-        background {
+        backgroundAsync { finish ->
             try {
                 val parts = Intents.getMessagesFromIntent(intent)
                 val first = parts.first()
@@ -32,9 +32,10 @@ class SmsReceiver : BroadcastReceiver() {
                     Message(UUID.randomUUID().toString(), Source.SMS, sender, lookup.contact(sender),
                         body(parts), lookup.sim(sub, slot), first.timestampMillis, now),
                 )
-                Pipeline.kick(app, 6500)
+                Pipeline.kick(app).whenComplete { _, _ -> finish.run() }
             } catch (_: Exception) {
                 InboxJobs.scheduleAll(app)
+                finish.run()
             }
         }
     }
@@ -47,6 +48,14 @@ class SmsReceiver : BroadcastReceiver() {
 private val workers = Executors.newFixedThreadPool(2)
 
 internal fun BroadcastReceiver.background(work: () -> Unit) {
+    backgroundAsync { finish ->
+        work()
+        finish.run()
+    }
+}
+
+// Release the receiver worker immediately after storage, even if a send is still in flight.
+private fun BroadcastReceiver.backgroundAsync(work: (Runnable) -> Unit) {
     val result = goAsync()
     val done = AtomicBoolean()
     val finish = Runnable { if (done.compareAndSet(false, true)) result.finish() }
@@ -54,8 +63,12 @@ internal fun BroadcastReceiver.background(work: () -> Unit) {
     handler.postDelayed(finish, 7800)
     workers.execute {
         try {
-            work()
-        } finally {
+            work(Runnable {
+                handler.removeCallbacks(finish)
+                finish.run()
+            })
+        } catch (_: Exception) {
+            // Provider, scheduler and storage errors are retried by the persisted hourly scan.
             handler.removeCallbacks(finish)
             finish.run()
         }

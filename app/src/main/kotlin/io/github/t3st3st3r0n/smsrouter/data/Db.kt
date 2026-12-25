@@ -161,6 +161,10 @@ class Db(context: Context, private val name: String = "router.db") {
                 // The time of the last SMS and the last success, which stay when their rows are deleted.
                 "CREATE TABLE latest (what TEXT PRIMARY KEY NOT NULL, at INTEGER NOT NULL)",
             ),
+            listOf(
+                """CREATE TABLE rule_retry (message_id TEXT NOT NULL, rule_id TEXT NOT NULL, zone TEXT NOT NULL,
+                    attempts INTEGER NOT NULL, PRIMARY KEY (message_id, rule_id))""",
+            ),
         )
     }
 }

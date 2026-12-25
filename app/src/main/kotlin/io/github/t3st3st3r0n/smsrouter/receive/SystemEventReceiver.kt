@@ -9,13 +9,18 @@ class SystemEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as App
         background {
-            InboxJobs.scheduleAll(app)
-            if (intent.action == Intent.ACTION_TIME_CHANGED) {
-                try {
-                    app.messages.correctTimes(System.currentTimeMillis(), app.scanner.newestSent())
-                } catch (_: SecurityException) {
-                    app.messages.correctTimes(System.currentTimeMillis())
+            try {
+                if (intent.action == Intent.ACTION_TIME_CHANGED) {
+                    val newest = try {
+                        app.scanner.newestSent()
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                    app.messages.correctTimes(System.currentTimeMillis(), newest)
                 }
+            } finally {
+                // A failed provider query must not prevent a later scan with complete clock evidence.
+                InboxJobs.scheduleAll(app)
             }
         }
     }

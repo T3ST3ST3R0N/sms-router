@@ -11,7 +11,7 @@ import javax.net.ssl.SSLSocketFactory
 
 /** UTF-8 header values and proxy tunnels need control of the wire bytes, including where DNS runs. */
 internal object SocketRequest {
-    fun exchange(url: URL, r: HttpRequest, timeout: Int, proxy: Proxy?): Response {
+    fun exchange(url: URL, r: HttpRequest, timeout: Int, proxy: Proxy?, attempt: Attempt): Response {
         val host = IDN.toASCII(url.host)
         val port = url.effectivePort
         val tls = url.protocol == "https"
@@ -21,6 +21,7 @@ internal object SocketRequest {
         val target = (if (absolute) "http://$authority" else "") + path
         require(target.none { it.isISOControl() || it == ' ' } && host.none { it.isISOControl() })
         Socket(java.net.Proxy.NO_PROXY).use { socket ->
+            attempt.watch { socket.close() }
             socket.soTimeout = timeout
             val address = InetSocketAddress(proxy?.host ?: host, proxy?.port ?: port)
             socket.connect(address, timeout)
@@ -50,12 +51,13 @@ internal object SocketRequest {
                 val input = it.getInputStream().buffered()
                 val code = input.status()
                 val headers = input.headers()
-                val body = when {
-                    r.method == "HEAD" || code == 204 || code == 304 -> ""
-                    headers["transfer-encoding"].equals("chunked", true) -> input.chunks()
-                    else -> input.limitedText(headers["content-length"]?.toIntOrNull() ?: LIMIT)
+                return attempt.response(code, headers["retry-after"], headers["location"]) {
+                    when {
+                        r.method == "HEAD" || code == 204 || code == 304 -> ""
+                        headers["transfer-encoding"].equals("chunked", true) -> input.chunks()
+                        else -> input.limitedText(headers["content-length"]?.toIntOrNull() ?: LIMIT)
+                    }
                 }
-                return Response(SendResult.Answered(code, headers["retry-after"], body), headers["location"])
             }
         }
     }

@@ -150,14 +150,22 @@ class MessageStore(private val db: Db) {
     fun correctTimes(now: Long, inboxTime: Long? = null) =
         Settings.correctTimes(now, listOfNotNull(inboxTime, db.read { newestSms(it) }).maxOrNull())
 
-    /** Messages that no rule has looked at yet, oldest first. */
+    /** New messages and messages with unresolved rules, oldest first. */
     fun unevaluated(): List<Message> = db.read { d ->
         d.queryAll("SELECT $MESSAGE FROM messages m WHERE evaluated = 0 ORDER BY received_at, rowid") { message(it, 0) }
     }
 
+    internal class RuleRetry(val ruleId: String, val zone: String, val attempts: Int)
+
+    internal fun ruleRetries(): Map<String, List<RuleRetry>> = db.read { t ->
+        t.queryAll("SELECT message_id, rule_id, zone, attempts FROM rule_retry") {
+            it.getString(0) to RuleRetry(it.getString(1), it.getString(2), it.getInt(3))
+        }.groupBy({ it.first }, { it.second })
+    }
+
     /**
      * Adds a delivery for each destination of the rules that matched, and a log line for each rule that skipped a code
-     * or failed. If there is no delivery, the message is erased. [zone] is the one the rules were evaluated with.
+     * or failed. Erase only when no delivery or rule retry needs the message. [zone] is the one the rules were evaluated with.
      *
      * Does nothing if this message was already finished, so it can be repeated after a crash.
      */
@@ -166,7 +174,13 @@ class MessageStore(private val db: Db) {
             val sender = t.queryAll("SELECT sender FROM messages WHERE id = ? AND evaluated = 0", messageId) { it.getString(0) }
                 .firstOrNull() ?: return@transaction false
             val now = System.currentTimeMillis()
+            val pending = t.queryAll("SELECT rule_id, attempts FROM rule_retry WHERE message_id = ?", messageId) {
+                it.getString(0) to it.getInt(1)
+            }.toMap()
+            if (pending.isNotEmpty()) t.change("DELETE FROM rule_retry WHERE message_id = ?", messageId)
+            var needsRetry = false
             for (r in results) {
+                if (pending.isNotEmpty() && r.rule.id !in pending) continue
                 when (r.outcome) {
                     Outcome.MATCHED -> for (destinationId in r.rule.destinationIds) {
                         t.change(
@@ -176,11 +190,22 @@ class MessageStore(private val db: Db) {
                         )
                     }
                     Outcome.SKIPPED_CODE -> addLog(t, now, LogLine.SKIPPED_CODE, sender, r.rule.name, null)
-                    Outcome.ERROR ->
-                        addLog(t, now, LogLine.ERROR, sender, "${r.rule.name}: ${r.trace.lastOrNull()?.error.orEmpty()}", null)
+                    Outcome.ERROR -> {
+                        needsRetry = true
+                        val prior = pending[r.rule.id]
+                        if (prior == null) {
+                            addLog(t, now, LogLine.ERROR, sender, "${r.rule.name}: ${r.trace.lastOrNull()?.error.orEmpty()}", null)
+                        }
+                        val attempts = (prior ?: 0) + if (r.trace.any { it.refused }) 0 else 1
+                        t.change(
+                            "INSERT INTO rule_retry (message_id, rule_id, zone, attempts) VALUES (?, ?, ?, ?)",
+                            messageId, r.rule.id, zone.id, attempts,
+                        )
+                    }
                     Outcome.NOT_MATCHED, Outcome.NOT_REACHED -> Unit
                 }
             }
+            if (needsRetry) return@transaction false
             t.change("UPDATE messages SET evaluated = 1 WHERE id = ?", messageId)
             deleteUnneeded(t)
         }
@@ -191,12 +216,21 @@ class MessageStore(private val db: Db) {
      * Deliveries to send now, oldest message first. A time further away than [RetryPolicy.LONGEST_MS] means that the
      * phone's clock was set back, and that delivery is due too. So [markRetry] and [postpone] cannot wait longer.
      */
-    fun due(now: Long): List<Delivery> = db.read { d ->
+    internal fun dueDestinations(now: Long) = db.read { d ->
+        d.queryAll(
+            """SELECT destination_id FROM deliveries WHERE state = 'WAITING' AND (next_at <= ? OR next_at > ?)
+                GROUP BY destination_id ORDER BY MIN(id)""",
+            now, now + RetryPolicy.LONGEST_MS,
+        ) { it.getString(0) }
+    }
+
+    fun due(now: Long, destination: String? = null): List<Delivery> = db.read { d ->
         d.queryAll(
             """SELECT $MESSAGE, d.id, d.rule_id, d.text_template, d.destination_id, d.zone, d.state, d.attempts, d.next_at,
                 d.created_at, d.last_result FROM deliveries d JOIN messages m ON m.id = d.message_id
-                WHERE d.state = 'WAITING' AND (d.next_at <= ? OR d.next_at > ?) ORDER BY m.received_at, d.id""",
-            now, now + RetryPolicy.LONGEST_MS,
+                WHERE d.state = 'WAITING' AND (d.next_at <= ? OR d.next_at > ?)
+                AND (? = '1' OR d.destination_id = ?) ORDER BY m.received_at, d.id""",
+            now, now + RetryPolicy.LONGEST_MS, if (destination == null) 1 else 0, destination.orEmpty(),
         ) {
             val i = MESSAGE_COLUMNS
             Delivery(

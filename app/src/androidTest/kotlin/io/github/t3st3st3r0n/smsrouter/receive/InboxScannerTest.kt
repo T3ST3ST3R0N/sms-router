@@ -103,5 +103,6 @@ class InboxScannerTest {
         row(after)
         scanner.scan(after)
         assertTrue(store.unevaluated().any { it.receivedAt == after })
+        assertEquals("a corrupt sent date must not expose a pre-setup message", 1, store.unevaluated().size)
     }
 }

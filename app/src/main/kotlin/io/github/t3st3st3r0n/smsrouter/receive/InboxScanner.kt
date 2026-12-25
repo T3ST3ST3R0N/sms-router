@@ -23,8 +23,15 @@ class InboxScanner(
 
     fun newestSent(): Long? {
         lookup.requireInboxPermission()
-        val cursor = checkNotNull(query(arrayOf("date_sent"), "date_sent > 0", null, "date_sent DESC"))
-        return cursor.use { if (it.moveToFirst()) it.getLong(0) else null }
+        // Apply the same sanity bound as MessageStore.newestSms. Some providers restrict SQL expressions.
+        val cursor = checkNotNull(query(arrayOf("date_sent", "date"), "date_sent > 0", null, "date_sent DESC"))
+        cursor.use {
+            while (it.moveToNext()) {
+                val sent = it.getLong(0)
+                if (sent - TimeUnit.DAYS.toMillis(1) <= it.getLong(1)) return sent
+            }
+        }
+        return null
     }
 
     @Synchronized
@@ -43,6 +50,10 @@ class InboxScanner(
             val sims = mutableMapOf<Int, io.github.t3st3st3r0n.smsrouter.core.Sim?>()
             query(columns, "(date >= ? OR date_sent >= ?)", arrayOf(since, since), "date ASC")?.use {
                 while (it.moveToNext()) {
+                    // An impossible carrier date alone cannot bring a pre-setup SMS into the window.
+                    // During clock rollback, keep accepting carrier dates even if the phone is months behind.
+                    if (it.getLong(2) < start && now >= maxOf(start, previous) &&
+                        it.getLong(3) - TimeUnit.DAYS.toMillis(1) > now) continue
                     val sender = it.getString(0).orEmpty()
                     val sub = if (it.isNull(4)) -1 else it.getInt(4)
                     if (sender !in contacts) contacts[sender] = lookup.contact(sender)
