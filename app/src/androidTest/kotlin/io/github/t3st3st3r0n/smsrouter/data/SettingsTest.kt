@@ -31,7 +31,7 @@ class SettingsTest {
         Settings.lastInboxCheck = now + 1000 * DAY
         Settings.correctTimes(now, newestSms)
         assertEquals(now, Settings.forwardingSince)
-        assertEquals("the real time is unknown, so look back far", now - 30 * DAY, Settings.lastInboxCheck)
+        assertEquals("the scan checkpoint never retreats", now + 1000 * DAY, Settings.lastInboxCheck)
     }
 
     @Test fun startingAgainAlsoCorrects() {

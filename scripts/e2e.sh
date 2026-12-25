@@ -15,6 +15,10 @@ check_sms() {
     done
     exit 1
 }
+adb shell content insert --uri content://sms/inbox --bind address:s:15550100 --bind body:s:SampleInbox
+adb shell cmd jobscheduler run -f "$app" 2
+for i in {1..15}; do grep -Fxq SampleInbox "$out" && break; sleep 1; done
+grep -Fxq SampleInbox "$out"
 check_sms SampleOne
 adb shell am kill "$app"
 check_sms SampleTwo

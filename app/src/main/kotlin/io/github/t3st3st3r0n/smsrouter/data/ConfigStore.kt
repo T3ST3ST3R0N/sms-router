@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Saving throws [SecretsException] if a destination could not be encrypted. Then nothing was saved.
  */
-class ConfigStore(private val db: Db, private val secrets: Secrets) {
+class ConfigStore(private val db: Db, private val secrets: Secrets, private val inboxTime: () -> Long? = { null }) {
     /** Destinations that a caller may not know about, because they could not be read at least once. */
     private val everLost: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -130,5 +130,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
     }
 
     /** Before the rule is saved: a rule without this time would miss messages. */
-    private fun startForwarding() = Settings.startForwarding(System.currentTimeMillis(), db.read { MessageStore.newestSms(it) })
+    private fun startForwarding() = Settings.startForwarding(
+        System.currentTimeMillis(), listOfNotNull(inboxTime(), db.read { MessageStore.newestSms(it) }).maxOrNull(),
+    )
 }

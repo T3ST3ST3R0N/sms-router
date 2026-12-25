@@ -84,8 +84,6 @@ object Settings {
     fun correctTimes(now: Long, newestSms: Long?) {
         if (forwardingSince == 0L || newestSms == null || isBehind(now, newestSms)) return
         if (forwardingSince > now) forwardingSince = now
-        // The real time of that check is unknown. Messages of the last 30 days are safe to check twice, see prune.
-        if (lastInboxCheck > now) lastInboxCheck = now - TimeUnit.DAYS.toMillis(30)
     }
 
     /**

@@ -65,6 +65,13 @@ class InboxScannerTest {
         assertEquals(0L, Settings.lastInboxCheck)
     }
 
+    @Test fun futureCheckpointLooksBackThirtyDaysWithoutRetreating() {
+        Settings.lastInboxCheck = june + 100 * DAY
+        row(june + DAY)
+        assertEquals(1, scanner.scan(june + 30 * DAY))
+        assertEquals(june + 100 * DAY, Settings.lastInboxCheck)
+    }
+
     @Test fun clockFallsBackAfterSetup() {
         Settings.lastInboxCheck = june
         row(june - DAY)

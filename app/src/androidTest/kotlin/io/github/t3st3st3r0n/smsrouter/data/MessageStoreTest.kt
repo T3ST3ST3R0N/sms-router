@@ -438,7 +438,7 @@ class MessageStoreTest {
         store.acceptBroadcast(sms("first", sentAt = june - DAY, receivedAt = ahead + DAY))
         store.correctTimes(june)
         assertEquals(june, Settings.forwardingSince)
-        assertEquals(june - 30 * DAY, Settings.lastInboxCheck)
+        assertEquals(ahead, Settings.lastInboxCheck)
     }
 
     @Test fun oneAbsurdSentTimeDoesNotStopTheRepair() {

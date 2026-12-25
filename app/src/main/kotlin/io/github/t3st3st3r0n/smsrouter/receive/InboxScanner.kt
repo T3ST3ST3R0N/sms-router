@@ -1,0 +1,62 @@
+package io.github.t3st3st3r0n.smsrouter.receive
+
+import android.content.ContentResolver
+import android.database.Cursor
+import android.provider.Telephony.Sms.Inbox
+import io.github.t3st3st3r0n.smsrouter.core.Message
+import io.github.t3st3st3r0n.smsrouter.core.Source
+import io.github.t3st3st3r0n.smsrouter.data.MessageStore
+import io.github.t3st3st3r0n.smsrouter.data.Settings
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+class InboxScanner(
+    private val store: MessageStore,
+    private val settings: Settings,
+    private val lookup: Lookup,
+    private val query: (Array<String>, String?, Array<String>?, String) -> Cursor?,
+) {
+    constructor(resolver: ContentResolver, store: MessageStore, settings: Settings, lookup: Lookup = Lookup(null)) :
+        this(store, settings, lookup, { columns, where, args, order ->
+            resolver.query(Inbox.CONTENT_URI, columns, where, args, order)
+        })
+
+    fun newestSent(): Long? {
+        val cursor = checkNotNull(query(arrayOf("date_sent"), "date_sent > 0", null, "date_sent DESC"))
+        return cursor.use { if (it.moveToFirst()) it.getLong(0) else null }
+    }
+
+    @Synchronized
+    fun scan(now: Long): Int {
+        try {
+            val previous = settings.lastInboxCheck
+            store.correctTimes(now, newestSent())
+            val start = settings.forwardingSince
+            if (start == 0L) return 0
+            // A future checkpoint has an unknown real date. Keep the 30-day recovery window.
+            val last = if (previous > now) now - TimeUnit.DAYS.toMillis(30) else previous
+            val since = maxOf(start, minOf(now - TimeUnit.DAYS.toMillis(3), last)).toString()
+            val columns = arrayOf("address", "body", "date", "date_sent", "sub_id")
+            val rows = ArrayList<Message>()
+            val contacts = mutableMapOf<String, String?>()
+            val sims = mutableMapOf<Int, io.github.t3st3st3r0n.smsrouter.core.Sim?>()
+            query(columns, "date >= ? OR date_sent >= ?", arrayOf(since, since), "date ASC")?.use {
+                while (it.moveToNext()) {
+                    val sender = it.getString(0).orEmpty()
+                    val sub = if (it.isNull(4)) -1 else it.getInt(4)
+                    if (sender !in contacts) contacts[sender] = lookup.contact(sender)
+                    if (sub !in sims) sims[sub] = lookup.sim(sub)
+                    rows += Message(
+                        UUID.randomUUID().toString(), Source.SMS, sender, contacts[sender],
+                        it.getString(1).orEmpty(), sims[sub], it.getLong(3), it.getLong(2),
+                    )
+                }
+            } ?: return 0
+            val added = store.acceptInbox(rows)
+            settings.lastInboxCheck = maxOf(previous, now, settings.lastInboxCheck)
+            return added
+        } catch (_: SecurityException) {
+            return 0
+        }
+    }
+}

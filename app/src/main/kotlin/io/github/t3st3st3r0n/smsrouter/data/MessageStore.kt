@@ -147,7 +147,8 @@ class MessageStore(private val db: Db) {
      * Call this before each inbox check, or a check would find nothing if the clock was ahead when the first rule was
      * turned on. See [Settings.correctTimes].
      */
-    fun correctTimes(now: Long) = Settings.correctTimes(now, db.read { newestSms(it) })
+    fun correctTimes(now: Long, inboxTime: Long? = null) =
+        Settings.correctTimes(now, listOfNotNull(inboxTime, db.read { newestSms(it) }).maxOrNull())
 
     /** Messages that no rule has looked at yet, oldest first. */
     fun unevaluated(): List<Message> = db.read { d ->
