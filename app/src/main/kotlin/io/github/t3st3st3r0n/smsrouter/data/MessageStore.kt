@@ -143,6 +143,8 @@ class MessageStore(private val db: Db) {
         if (m.source == Source.SMS) setLatest(t, RECEIVED, m.receivedAt)
     }
 
+    fun correctTimes(now: Long) = Settings.correctTimes(now, null)
+
     /** Messages that no rule has looked at yet, oldest first. */
     fun unevaluated(): List<Message> = db.read { d ->
         d.queryAll("SELECT $MESSAGE FROM messages m WHERE evaluated = 0 ORDER BY received_at, rowid") { message(it, 0) }

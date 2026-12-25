@@ -130,5 +130,5 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
     }
 
     /** Before the rule is saved: a rule without this time would miss messages. */
-    private fun startForwarding() = Settings.startForwarding(System.currentTimeMillis())
+    private fun startForwarding() = Settings.startForwarding(System.currentTimeMillis(), null)
 }

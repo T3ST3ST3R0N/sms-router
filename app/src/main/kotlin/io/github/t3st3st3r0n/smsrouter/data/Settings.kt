@@ -64,12 +64,12 @@ object Settings {
         set(v) = save("replacedCopies", v)
 
     /** Call this before a rule is turned on. Only the first time counts. */
-    fun startForwarding(now: Long) {
+    fun startForwarding(now: Long, newestSms: Long?) {
         if (forwardingSince == 0L) {
             // With a reset clock, wait for correctTimes: a date long ago would forward the whole inbox later.
             forwardingSince = if (canBeRight(now)) now else Long.MAX_VALUE
         } else {
-            correctTimes(now)
+            correctTimes(now, newestSms)
         }
     }
 
@@ -77,7 +77,7 @@ object Settings {
      * Repairs times that were saved while the clock was ahead. Call this before each inbox check, or the check would
      * find nothing until that date. Does nothing before the first rule, or while the clock is reset to an old date.
      */
-    fun correctTimes(now: Long) {
+    fun correctTimes(now: Long, newestSms: Long?) {
         if (forwardingSince == 0L || !canBeRight(now)) return
         if (forwardingSince > now) forwardingSince = now
         // The real time of that check is unknown. Messages of the last 30 days are safe to check twice, see prune.

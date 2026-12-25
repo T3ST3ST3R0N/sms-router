@@ -411,6 +411,85 @@ class MessageStoreTest {
         assertEquals(1L, rows("seen"))
     }
 
+    // Clocks. Set up in June 2027, and a flat battery sets the phone back to January.
+
+    private val june = 1_812_000_000_000
+    private val january = june - 150 * DAY
+
+    @Test fun clockMonthsBehindDoesNotReachMessagesFromBeforeTheSetup() {
+        Settings.forwardingSince = june
+        Settings.lastInboxCheck = june + DAY
+        store.acceptBroadcast(sms("after the setup", june + MINUTE))
+        val beforeSetup = sms("private, from March", june - 90 * DAY)
+        store.correctTimes(january)
+        assertEquals(june, Settings.forwardingSince)
+        assertEquals(june + DAY, Settings.lastInboxCheck)
+        assertTrue(beforeSetup.receivedAt < Settings.forwardingSince)
+    }
+
+    @Test fun clockAheadAtTheSetupIsRepairedOnceAnSmsShowsTheTime() {
+        val ahead = june + 1000 * DAY
+        Settings.forwardingSince = ahead
+        Settings.lastInboxCheck = ahead
+        store.correctTimes(june)
+        assertEquals("no SMS yet, so the clock could also be behind now", ahead, Settings.forwardingSince)
+
+        // The network gives the right time, whatever the phone shows.
+        store.acceptBroadcast(sms("first", sentAt = june - DAY, receivedAt = ahead + DAY))
+        store.correctTimes(june)
+        assertEquals(june, Settings.forwardingSince)
+        assertEquals(june - 30 * DAY, Settings.lastInboxCheck)
+    }
+
+    @Test fun oneAbsurdSentTimeDoesNotStopTheRepair() {
+        store.acceptBroadcast(sms("sent in 2099", sentAt = june + 26_000 * DAY, receivedAt = june))
+        Settings.forwardingSince = june + 1000 * DAY
+        store.correctTimes(june)
+        assertEquals("proves nothing alone", june + 1000 * DAY, Settings.forwardingSince)
+        store.acceptBroadcast(sms("normal", june))
+        store.correctTimes(june)
+        assertEquals(june, Settings.forwardingSince)
+    }
+
+    @Test fun absurdSentTimeDoesNotHideThatTheClockIsBehind() {
+        Settings.forwardingSince = june
+        store.acceptBroadcast(sms("normal", june + MINUTE))
+        store.acceptBroadcast(sms("sent in 2099", sentAt = june + 26_000 * DAY, receivedAt = june + 2 * MINUTE))
+        store.correctTimes(january)
+        assertEquals(june, Settings.forwardingSince)
+    }
+
+    @Test fun notificationsAndUnknownTimesAreNoEvidence() {
+        val ahead = june + 1000 * DAY
+        store.acceptBroadcast(Message("n1", Source.NOTIFICATION, "App", null, "a", null, june, june, "com.example.app"))
+        store.acceptBroadcast(sms("no sent time", sentAt = 0, receivedAt = june))
+        Settings.forwardingSince = ahead
+        store.correctTimes(june)
+        assertEquals(ahead, Settings.forwardingSince)
+    }
+
+    @Test fun oldEvidenceSurvivesPruning() {
+        Settings.forwardingSince = june
+        store.acceptBroadcast(sms("after the setup", june + MINUTE))
+        Settings.lastInboxCheck = june + 300 * DAY
+        store.prune(june + 300 * DAY, 7)
+        store.correctTimes(january)
+        assertEquals(june, Settings.forwardingSince)
+    }
+
+    @Test fun pruneWithAClockBehindKeepsWaitingTimes() {
+        deliver(sms("a", System.currentTimeMillis()), "d1")
+        val before = store.counts()
+        store.prune(System.currentTimeMillis() - 10 * DAY, 7)
+        assertEquals(before, store.counts())
+    }
+
+    @Test fun messagesByBroadcastDoNotDependOnTheClock() {
+        Settings.forwardingSince = Long.MAX_VALUE
+        assertTrue(store.acceptBroadcast(sms("a", june, january)))
+        assertEquals(1, store.unevaluated().size)
+    }
+
     @Test fun logIsCappedAndNewestFirst() {
         db.transaction { t ->
             repeat(2100) { t.execSQL("INSERT INTO log (at, kind, sender, detail) VALUES ($it, 'RETRY', 'a', 'note $it')") }

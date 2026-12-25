@@ -203,10 +203,18 @@ class ConfigStoreTest {
     }
 
     @Test fun savingARuleCorrectsAStartInTheFuture() {
+        MessageStore(storage.open()).acceptBroadcast(sms("shows the right time"))
         val before = System.currentTimeMillis()
         Settings.forwardingSince = before + TestStorage.DAY
         open().saveRule(sample.rules[1])
         assertTrue(Settings.forwardingSince in before..System.currentTimeMillis())
+    }
+
+    @Test fun firstRuleWaitsWhileTheClockIsBehind() {
+        val june = System.currentTimeMillis() + 150 * TestStorage.DAY
+        MessageStore(storage.open()).acceptBroadcast(sms("sent in June", june))
+        open().saveRule(sample.rules[1])
+        assertTrue("the inbox may hold older messages up to June", Settings.forwardingSince > june)
     }
 
     /** The Keystore can be slow, and an SMS must not wait for it. */
