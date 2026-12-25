@@ -63,6 +63,24 @@ class RulesTest {
         assertFalse("spaces count in names", matches(Sender(TextOp.EXACT, "MyBank"), message(sender = "My Bank")))
     }
 
+    @Test fun senderNumberMayUsePersianOrArabicDigits() {
+        assertTrue(matches(Sender(TextOp.EXACT, "+۹۸ ۹۱۲-۰۰۰ ۰۰۰۰")))
+        assertTrue(matches(Sender(TextOp.EXACT, "+٩٨٩١٢٠٠٠٠٠٠٠")))
+        assertTrue(matches(Sender(TextOp.CONTAINS, "۹۱۲ ۰۰۰")))
+        assertTrue(matches(Sender(TextOp.CONTAINS, "912"), message(sender = "۰۹۱۲۰۰۰۰۰۰۰")))
+        assertTrue(matches(Sender(TextOp.CONTAINS, "۱۲-۳۴"), message(contact = "Shop 12-34")))
+        assertFalse(matches(Sender(TextOp.NOT_CONTAINS, "۹۱۲")))
+        assertFalse(matches(Sender(TextOp.EXACT, "+۹۸۹۱۲۰۰۰۰۰۰۱")))
+    }
+
+    @Test fun senderComparesTheFullNumber() = assertFalse(matches(Sender(TextOp.EXACT, "09120000000")))
+
+    @Test fun senderNameIsTrimmed() {
+        assertTrue(matches(Sender(TextOp.EXACT, " bank "), message(sender = "BANK")))
+        assertTrue(matches(Sender(TextOp.CONTAINS, "bank "), message(sender = "MyBANK")))
+        assertFalse("a blank value is not empty", matches(Sender(TextOp.CONTAINS, " "), message(sender = "BANK")))
+    }
+
     @Test fun senderMatchesContactName() {
         val m = message(contact = "Sara Example")
         assertTrue(matches(Sender(TextOp.EXACT, "sara example"), m))

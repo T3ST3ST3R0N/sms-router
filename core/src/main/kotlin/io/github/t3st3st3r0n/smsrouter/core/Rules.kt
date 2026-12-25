@@ -137,21 +137,16 @@ class RuleEngine(val zone: ZoneId, val regex: SafeRegex) {
     }
 
     private fun senderMatches(c: Condition.Sender, names: List<String>): Boolean = when (c.op) {
-        TextOp.EXACT -> names.any { compactNumber(it).equals(compactNumber(c.value), ignoreCase = true) }
+        TextOp.EXACT -> names.any { SenderText.normalize(it).equals(SenderText.normalize(c.value), ignoreCase = true) }
         TextOp.CONTAINS -> names.any { containsNumberOrText(it, c.value) }
         TextOp.NOT_CONTAINS -> names.none { containsNumberOrText(it, c.value) }
         TextOp.REGEX -> names.any { regex.find(c.value, it) }
     }
 
+    /** The first check finds a part of a name that has spaces or dashes, such as "12-34". */
     private fun containsNumberOrText(name: String, value: String) =
-        name.contains(value, ignoreCase = true) || compactNumber(name).contains(compactNumber(value), ignoreCase = true)
-
-    /** Removes spaces and dashes from a phone number. Any other text stays as it is. */
-    private fun compactNumber(s: String): String {
-        val compact = s.filterNot { it.isWhitespace() || it == '-' }
-        val digits = compact.removePrefix("+")
-        return if (digits.isNotEmpty() && digits.all { it.isDigit() }) compact else s
-    }
+        SenderText.latinDigits(name).contains(SenderText.latinDigits(value), ignoreCase = true) ||
+            SenderText.normalize(name).contains(SenderText.normalize(value), ignoreCase = true)
 
     private fun received(m: Message) = Instant.ofEpochMilli(m.receivedAt).atZone(zone)
 }
