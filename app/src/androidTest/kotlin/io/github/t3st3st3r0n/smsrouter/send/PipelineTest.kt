@@ -162,4 +162,29 @@ class PipelineTest {
         assertEquals(1, runner.run().waiting)
         assertEquals(0, calls.get())
     }
+
+    @Test fun editDuringBatchAppliesToNextWaitingDelivery() {
+        add(2)
+        val changed = d.copy(url = "https://new.invalid/")
+        val addresses = mutableListOf<String>()
+        respond = {
+            addresses += it.url
+            config.saveDestination(changed)
+            answer(200)
+        }
+        assertEquals(2, runner.run().sent)
+        assertEquals(listOf(d.url, changed.url), addresses)
+    }
+
+    @Test fun deliveryDeletedAndRecreatedDuringBatchStaysFailed() {
+        add(2)
+        respond = {
+            config.deleteDestination(d.id)
+            config.saveDestination(d)
+            answer(200)
+        }
+        runner.run()
+        assertEquals(1, calls.get())
+        assertEquals(2, store.counts().failed)
+    }
 }

@@ -28,7 +28,7 @@ class TinyServer : Closeable {
     override fun close() = listener.close()
 }
 
-fun FutureTask<Unit>.verify() = get(10, TimeUnit.SECONDS)
+fun FutureTask<Unit>.verify() { get(10, TimeUnit.SECONDS) }
 
 fun InputStream.bytes(n: Int) = ByteArray(n) { read().also { check(it >= 0) }.toByte() }
 
