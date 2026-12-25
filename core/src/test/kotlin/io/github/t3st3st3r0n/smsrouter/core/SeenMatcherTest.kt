@@ -15,91 +15,125 @@ class SeenMatcherTest {
     private fun seen(sentAt: Long, receivedAt: Long, vararg by: Origin) =
         Seen("k", sentAt, receivedAt, byBroadcast = BROADCAST in by, byInbox = INBOX in by)
 
-    @Test fun nothingSeenIsNew() = assertNull(SeenMatcher.match(emptyList(), t, t, BROADCAST))
+    private fun inbox(seen: List<Seen>, sentAt: Long, receivedAt: Long) =
+        SeenMatcher.matchInbox(seen, listOf(InboxRow(sentAt, receivedAt))).single()
+
+    @Test fun nothingSeenIsNew() {
+        assertNull(SeenMatcher.matchBroadcast(emptyList(), t, t))
+        assertNull(inbox(emptyList(), t, t))
+        assertEquals(emptyList<Seen?>(), SeenMatcher.matchInbox(listOf(seen(t, t, BROADCAST)), emptyList()))
+    }
 
     @Test fun inboxCopyOfBroadcastIsMatched() {
         val e = seen(t, t + 3 * second, BROADCAST)
-        assertEquals(e, SeenMatcher.match(listOf(e), t, t + 4 * second, INBOX))
+        assertEquals(e, inbox(listOf(e), t, t + 4 * second))
     }
 
     @Test fun broadcastAfterInboxIsMatched() {
         val e = seen(t, t + 3 * second, INBOX)
-        assertEquals(e, SeenMatcher.match(listOf(e), t, t + 4 * second, BROADCAST))
+        assertEquals(e, SeenMatcher.matchBroadcast(listOf(e), t, t + 4 * second))
     }
 
     @Test fun timesUpToFiveMinutesApartMatch() {
         val e = seen(t, t, BROADCAST)
         for (d in listOf(-5 * minute, 5 * minute)) {
-            assertEquals(e, SeenMatcher.match(listOf(e), t + d, t + d, INBOX))
-            assertNull(SeenMatcher.match(listOf(e), t + d + d / 300, t + d + d / 300, INBOX))
+            assertEquals(e, inbox(listOf(e), t + d, t + d))
+            assertNull(inbox(listOf(e), t + d + d / 300, t + d + d / 300))
         }
     }
 
     @Test fun tenMinutesApartIsNew() {
         val e = seen(t, t, BROADCAST)
-        assertNull(SeenMatcher.match(listOf(e), t + 10 * minute, t + 10 * minute, INBOX))
+        assertNull(inbox(listOf(e), t + 10 * minute, t + 10 * minute))
     }
 
     @Test fun oneCloseTimeIsEnough() {
         val e = seen(t, t, BROADCAST)
-        assertEquals("sent", e, SeenMatcher.match(listOf(e), t + minute, t + 60 * minute, INBOX))
-        assertEquals("received", e, SeenMatcher.match(listOf(e), t + 60 * minute, t + minute, INBOX))
+        assertEquals("sent", e, inbox(listOf(e), t + minute, t + 60 * minute))
+        assertEquals("received", e, inbox(listOf(e), t + 60 * minute, t + minute))
     }
 
     @Test fun twoIdenticalSmsInInboxPairWithTwoEntries() {
         val claimed = seen(t, t, BROADCAST, INBOX)
         val free = seen(t + minute, t + minute, BROADCAST)
-        assertEquals(free, SeenMatcher.match(listOf(claimed, free), t + minute, t + minute, INBOX))
+        assertEquals(free, inbox(listOf(claimed, free), t + minute, t + minute))
         val both = listOf(claimed, free.copy(byInbox = true))
-        assertNull(SeenMatcher.match(both, t + minute, t + minute, INBOX))
+        assertNull(inbox(both, t + minute, t + minute))
     }
 
     @Test fun inboxRowNeverTakesAnEntryClaimedByTheInbox() {
         val claimed = seen(t, t, BROADCAST, INBOX)
         val free = seen(t + minute, t + minute, BROADCAST)
-        assertNull(SeenMatcher.match(listOf(claimed), t, t, INBOX))
-        assertEquals(free, SeenMatcher.match(listOf(claimed, free), t, t, INBOX))
+        assertNull(inbox(listOf(claimed), t, t))
+        assertEquals(free, inbox(listOf(claimed, free), t, t))
+    }
+
+    @Test fun rowWithoutABroadcastIsNewInAnyOrder() {
+        val rowA = InboxRow(t, t)
+        val rowB = InboxRow(t + 2 * minute, t + 2 * minute)
+        val a = seen(rowA.sentAt, rowA.receivedAt, BROADCAST)
+        val b = seen(rowB.sentAt, rowB.receivedAt, BROADCAST)
+        assertEquals("only A arrived", listOf(a, null), SeenMatcher.matchInbox(listOf(a), listOf(rowA, rowB)))
+        assertEquals("only A arrived", listOf(null, a), SeenMatcher.matchInbox(listOf(a), listOf(rowB, rowA)))
+        assertEquals("only B arrived", listOf(null, b), SeenMatcher.matchInbox(listOf(b), listOf(rowA, rowB)))
+        assertEquals("only B arrived", listOf(b, null), SeenMatcher.matchInbox(listOf(b), listOf(rowB, rowA)))
+    }
+
+    @Test fun equalEntriesCountSeparately() {
+        val e = seen(t, t, BROADCAST)
+        for (row in listOf(InboxRow(t, t), InboxRow(t + second, t + second))) {
+            assertEquals(listOf(e, e), SeenMatcher.matchInbox(listOf(e, e), listOf(row, row)))
+            assertEquals(listOf(e, e, null), SeenMatcher.matchInbox(listOf(e, e), listOf(row, row, row)))
+        }
+    }
+
+    @Test fun oldestRowTakesTheNearEntryInAnyOrder() {
+        val e = seen(t + 3 * minute, t + 3 * minute, BROADCAST)
+        val old = InboxRow(t, t)
+        val young = InboxRow(t + 4 * minute, t + 4 * minute)
+        assertEquals(listOf(e, null), SeenMatcher.matchInbox(listOf(e), listOf(old, young)))
+        assertEquals(listOf(null, e), SeenMatcher.matchInbox(listOf(e), listOf(young, old)))
     }
 
     @Test fun sameBroadcastTwiceWithSameSentTimeIsMatched() {
         val e = seen(t, t, BROADCAST)
-        assertEquals(e, SeenMatcher.match(listOf(e), t, t + 60 * minute, BROADCAST))
+        assertEquals(e, SeenMatcher.matchBroadcast(listOf(e), t, t + 60 * minute))
         val other = seen(t + second, t + second, INBOX)
-        assertEquals("before a free entry", e, SeenMatcher.match(listOf(other, e), t, t + second, BROADCAST))
+        assertEquals("before a free entry", e, SeenMatcher.matchBroadcast(listOf(other, e), t, t + second))
     }
 
     @Test fun secondBroadcastWithAnotherSentTimeIsNew() {
         val e = seen(t, t, BROADCAST)
-        assertNull(SeenMatcher.match(listOf(e), t + second, t, BROADCAST))
+        assertNull(SeenMatcher.matchBroadcast(listOf(e), t + second, t))
     }
 
     @Test fun exactSentTimeWinsOverNearerReceivedTime() {
         val exact = seen(t, t + 4 * minute, BROADCAST)
         val near = seen(t + minute, t, BROADCAST)
-        assertEquals(exact, SeenMatcher.match(listOf(near, exact), t, t, INBOX))
+        assertEquals(exact, inbox(listOf(near, exact), t, t))
     }
 
     @Test fun freeEntryWinsOverClaimedOneWithTheSameSentTime() {
         val claimed = seen(t, t, BROADCAST)
         val free = seen(t, t, INBOX)
-        assertEquals(free, SeenMatcher.match(listOf(claimed, free), t, t, BROADCAST))
+        assertEquals(free, SeenMatcher.matchBroadcast(listOf(claimed, free), t, t))
     }
 
     @Test fun nearestFreeEntryWins() {
         val far = seen(t, t, BROADCAST)
         val near = seen(t + 3 * minute, t + 3 * minute, BROADCAST)
-        assertEquals(near, SeenMatcher.match(listOf(far, near), t + 2 * minute, t + 2 * minute, INBOX))
-        assertEquals(near, SeenMatcher.match(listOf(near, far), t + 2 * minute, t + 2 * minute, INBOX))
+        assertEquals(near, inbox(listOf(far, near), t + 2 * minute, t + 2 * minute))
+        assertEquals(near, inbox(listOf(near, far), t + 2 * minute, t + 2 * minute))
     }
 
     @Test fun unknownSentTimeIsNeverExact() {
         for (unknown in listOf(0L, -1L)) {
-            assertNull(SeenMatcher.match(listOf(seen(unknown, t, BROADCAST)), unknown, t, BROADCAST))
+            assertNull(SeenMatcher.matchBroadcast(listOf(seen(unknown, t, BROADCAST)), unknown, t))
             val old = seen(unknown, t, INBOX)
-            assertNull(SeenMatcher.match(listOf(old), unknown, t + 10 * minute, BROADCAST))
-            assertEquals("received time still counts", old, SeenMatcher.match(listOf(old), unknown, t + minute, BROADCAST))
+            assertNull(SeenMatcher.matchBroadcast(listOf(old), unknown, t + 10 * minute))
+            assertEquals("received time still counts", old, SeenMatcher.matchBroadcast(listOf(old), unknown, t + minute))
         }
-        assertNull(SeenMatcher.match(listOf(seen(t, t, BROADCAST)), Long.MIN_VALUE, t + 10 * minute, INBOX))
+        assertNull(inbox(listOf(seen(t, t, BROADCAST)), Long.MIN_VALUE, t + 10 * minute))
     }
 
     @Test fun keyIgnoresNumberFormat() {
