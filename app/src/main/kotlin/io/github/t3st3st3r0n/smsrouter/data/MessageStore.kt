@@ -367,9 +367,18 @@ class MessageStore(private val db: Db) {
         ) { if (it.isNull(0)) null else it.getLong(0) }.single()
 
         /** For a destination that was deleted. Its failed deliveries stay visible. */
-        fun deleteWaiting(t: SQLiteDatabase, destinationId: String) {
-            t.change("DELETE FROM deliveries WHERE destination_id = ? AND state = 'WAITING'", destinationId)
-            deleteUnneeded(t)
+        fun failWaiting(t: SQLiteDatabase, destinationId: String) {
+            t.change(
+                """INSERT INTO log (at, kind, sender, detail, delivery_id)
+                    SELECT ?, 'FAILED', m.sender, 'DELETED', d.id FROM deliveries d JOIN messages m ON m.id = d.message_id
+                    WHERE d.destination_id = ? AND d.state = 'WAITING'""",
+                System.currentTimeMillis(), destinationId,
+            )
+            t.change(
+                """UPDATE deliveries SET state = 'FAILED', last_result = 'DELETED'
+                    WHERE destination_id = ? AND state = 'WAITING'""",
+                destinationId,
+            )
         }
 
         /** Deletes messages that were evaluated and that no delivery needs. True if there were any. */

@@ -64,6 +64,8 @@ class SafeRegex(val timeoutMs: Long = 500, private val nanoTime: () -> Long = Sy
             throw RegexTimeout()
         } catch (e: ExecutionException) {
             val cause = e.cause
+            if (cause is OutOfMemoryError) throw cause
+            if (cause is InterruptedException) throw cause
             if (cause is PatternSyntaxException) throw cause
             // Only the type: the message of an unknown error could quote the text.
             throw IllegalStateException("Regex failed: ${cause?.javaClass?.simpleName}")

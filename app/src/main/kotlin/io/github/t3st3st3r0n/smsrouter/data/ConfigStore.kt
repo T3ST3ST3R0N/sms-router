@@ -36,6 +36,11 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
     /** Destinations that cannot be decrypted. The user can enter them again, or they may come back by themselves. */
     fun lostDestinationIds(): List<String> = db.read(::stored).filter { open(it) == null }.map { it.id }
 
+    /** A locked or incomplete destination still exists, even when it cannot be used. */
+    fun containsDestination(id: String) = db.read { t ->
+        t.queryAll("SELECT 1 FROM destinations WHERE id = ?", id) { true }.isNotEmpty()
+    }
+
     /** Adds [r] at the end, or updates it in place. */
     fun saveRule(r: Rule) {
         val json = ConfigCodec.ruleToJson(r)
@@ -67,7 +72,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
         db.transaction { it.change("DELETE FROM rules WHERE id = ?", id) }
     }
 
-    /** Also deletes the deliveries that wait for it. */
+    /** Keeps waiting deliveries as visible failures. */
     fun deleteDestination(id: String) {
         db.transaction { deleteDestination(it, id) }
         db.eraseOldPages()
@@ -126,7 +131,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
 
     private fun deleteDestination(t: SQLiteDatabase, id: String) {
         t.change("DELETE FROM destinations WHERE id = ?", id)
-        MessageStore.deleteWaiting(t, id)
+        MessageStore.failWaiting(t, id)
     }
 
     /** Before the rule is saved: a rule without this time would miss messages. */

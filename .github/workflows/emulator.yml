@@ -47,7 +47,9 @@ jobs:
           api-level: ${{ matrix.api }}
           target: default
           arch: x86_64
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34 ]; then scripts/e2e.sh; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
