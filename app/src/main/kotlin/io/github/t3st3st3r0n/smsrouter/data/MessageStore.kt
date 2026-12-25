@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import io.github.t3st3st3r0n.smsrouter.core.InboxRow
 import io.github.t3st3st3r0n.smsrouter.core.Message
 import io.github.t3st3st3r0n.smsrouter.core.Outcome
+import io.github.t3st3st3r0n.smsrouter.core.RetryPolicy
 import io.github.t3st3st3r0n.smsrouter.core.RuleResult
 import io.github.t3st3st3r0n.smsrouter.core.Seen
 import io.github.t3st3st3r0n.smsrouter.core.SeenMatcher
@@ -75,7 +76,7 @@ class MessageStore(private val db: Db) {
     /** Stores [m], or returns false if it was seen before. */
     fun acceptBroadcast(m: Message): Boolean = db.transaction { t ->
         val key = SeenMatcher.key(m.sender, m.body)
-        val known = seenRows(t, key)
+        val known = seenRows(t, key, m.source)
         val match = SeenMatcher.matchBroadcast(known.map { it.seen }, m.sentAt, m.receivedAt)
         if (match == null) {
             insert(t, m, key, byInbox = false)
@@ -86,8 +87,10 @@ class MessageStore(private val db: Db) {
     }
 
     /**
-     * Stores the new ones of [rows], and returns how many there were. [rows] must be the whole scan, because equal
+     * Stores the new ones of the SMS in [rows], and returns how many there were. [rows] must be the whole scan, because equal
      * messages can only be told apart together. Scanning the same rows again finds nothing new.
+     *
+     * Every message needs a new random id. An id made from the inbox row could repeat, and then the whole scan fails.
      */
     fun acceptInbox(rows: List<Message>): Int = db.transaction { t ->
         rows.groupBy { SeenMatcher.key(it.sender, it.body) }.entries.sumOf { (key, equal) -> acceptEqual(t, key, equal) }
@@ -95,7 +98,7 @@ class MessageStore(private val db: Db) {
 
     /** All of [rows] have the same [key]. */
     private fun acceptEqual(t: SQLiteDatabase, key: String, rows: List<Message>): Int {
-        val known = seenRows(t, key)
+        val known = seenRows(t, key, Source.SMS)
         // SeenMatcher never gives a row an entry that the inbox has claimed, so rows of an earlier scan must go first.
         val scanned = known.mapNotNullTo(ArrayList()) { it.inboxTimes }
         val unscanned = rows.filterNot { scanned.remove(times(it)) }
@@ -115,8 +118,11 @@ class MessageStore(private val db: Db) {
 
     private fun times(m: Message) = InboxRow(m.sentAt, m.receivedAt)
 
-    private fun seenRows(t: SQLiteDatabase, key: String): List<SeenRow> = t.queryAll(
-        "SELECT id, sent_at, received_at, by_broadcast, inbox_sent_at, inbox_received_at FROM seen WHERE message_key = ?", key,
+    /** Only of one [source]: an app can show the same text that arrives by SMS, and both are messages. */
+    private fun seenRows(t: SQLiteDatabase, key: String, source: Source): List<SeenRow> = t.queryAll(
+        """SELECT id, sent_at, received_at, by_broadcast, inbox_sent_at, inbox_received_at FROM seen
+            WHERE message_key = ? AND source = ?""",
+        key, source.name,
     ) {
         val inbox = if (it.isNull(5)) null else InboxRow(it.getLong(4), it.getLong(5))
         SeenRow(it.getLong(0), Seen(key, it.getLong(1), it.getLong(2), it.getInt(3) != 0, byInbox = inbox != null), inbox)
@@ -130,9 +136,9 @@ class MessageStore(private val db: Db) {
             m.title?.let(::pack),
         )
         t.change(
-            """INSERT INTO seen (message_key, sent_at, received_at, by_broadcast, inbox_sent_at, inbox_received_at)
-                VALUES (?, ?, ?, ?, ?, ?)""",
-            key, m.sentAt, m.receivedAt, if (byInbox) 0 else 1, m.sentAt.takeIf { byInbox }, m.receivedAt.takeIf { byInbox },
+            """INSERT INTO seen (message_key, source, sent_at, received_at, by_broadcast, inbox_sent_at, inbox_received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            key, m.source.name, m.sentAt, m.receivedAt, if (byInbox) 0 else 1, m.sentAt.takeIf { byInbox }, m.receivedAt.takeIf { byInbox },
         )
         if (m.source == Source.SMS) setLatest(t, RECEIVED, m.receivedAt)
     }
@@ -175,15 +181,15 @@ class MessageStore(private val db: Db) {
     }
 
     /**
-     * Deliveries to send now, oldest message first. No delay is close to a day, so a longer one means that the phone's
-     * clock was set back, and that delivery is due too.
+     * Deliveries to send now, oldest message first. A time further away than [RetryPolicy.LONGEST_MS] means that the
+     * phone's clock was set back, and that delivery is due too. So [markRetry] and [postpone] cannot wait longer.
      */
     fun due(now: Long): List<Delivery> = db.read { d ->
         d.queryAll(
             """SELECT $MESSAGE, d.id, d.rule_id, d.text_template, d.destination_id, d.zone, d.state, d.attempts, d.next_at,
                 d.created_at, d.last_result FROM deliveries d JOIN messages m ON m.id = d.message_id
                 WHERE d.state = 'WAITING' AND (d.next_at <= ? OR d.next_at > ?) ORDER BY m.received_at, d.id""",
-            now, now + TimeUnit.DAYS.toMillis(1),
+            now, now + RetryPolicy.LONGEST_MS,
         ) {
             val i = MESSAGE_COLUMNS
             Delivery(
@@ -193,9 +199,12 @@ class MessageStore(private val db: Db) {
         }
     }
 
-    /** When the next delivery may be sent: 0 means at once, and null means that none is waiting. */
+    /** When [due] has the next delivery: 0 means at once, and null means that none is waiting. */
     fun nextAt(now: Long = System.currentTimeMillis()): Long? = db.read { d ->
-        d.queryAll("SELECT MIN(next_at) FROM deliveries WHERE state = 'WAITING'") { it.longOrNull(0) }.single()
+        d.queryAll(
+            "SELECT MIN(CASE WHEN next_at > ? THEN 0 ELSE next_at END) FROM deliveries WHERE state = 'WAITING'",
+            now + RetryPolicy.LONGEST_MS,
+        ) { it.longOrNull(0) }.single()
     }
 
     fun counts(): Counts = db.read { d ->
@@ -243,8 +252,9 @@ class MessageStore(private val db: Db) {
     fun postpone(destinationId: String, at: Long) {
         db.transaction {
             it.change(
-                "UPDATE deliveries SET next_at = ? WHERE destination_id = ? AND state = 'WAITING' AND next_at < ?",
-                at, destinationId, at,
+                """UPDATE deliveries SET next_at = ?
+                    WHERE destination_id = ? AND state = 'WAITING' AND (next_at < ? OR next_at > ?)""",
+                at, destinationId, at, System.currentTimeMillis() + RetryPolicy.LONGEST_MS,
             )
         }
     }
@@ -270,19 +280,32 @@ class MessageStore(private val db: Db) {
     /**
      * Deletes sent texts after [keepSentDays], old log lines, and seen entries that no inbox check can need: a check
      * goes back to the last good one, or 3 days if that is longer. Never deletes what was not sent.
+     *
+     * [now] can be wrong. If it is far ahead, the newest seen entries stay anyway, so nothing is forwarded twice.
+     * Times that were saved while the clock was ahead become [now], or they would count only from that date on.
      */
     fun prune(now: Long, keepSentDays: Int) {
-        val seenBefore = minOf(now - TimeUnit.DAYS.toMillis(30), Settings.lastInboxCheck - TimeUnit.DAYS.toMillis(7))
+        val monthAgo = now - TimeUnit.DAYS.toMillis(30)
+        val seenBefore = minOf(monthAgo, Settings.lastInboxCheck - TimeUnit.DAYS.toMillis(7))
         db.transaction { t ->
+            if (Settings.canBeRight(now)) {
+                t.change("UPDATE deliveries SET sent_at = ? WHERE state = 'SENT' AND sent_at > ?", now, now)
+                t.change("UPDATE deliveries SET waiting_since = ? WHERE state = 'WAITING' AND waiting_since > ?", now, now)
+            }
             t.change(
                 "DELETE FROM deliveries WHERE state = 'SENT' AND sent_at < ?", now - TimeUnit.DAYS.toMillis(keepSentDays.toLong()),
             )
             deleteUnneeded(t)
-            t.change("DELETE FROM seen WHERE received_at < ?", seenBefore)
+            t.change(
+                """DELETE FROM seen WHERE source = 'SMS' AND received_at < ?
+                    AND id <= (SELECT id FROM seen WHERE source = 'SMS' ORDER BY id DESC LIMIT 1 OFFSET ?)""",
+                seenBefore, MIN_SEEN,
+            )
+            // No inbox check reads these, and there can be many.
+            t.change("DELETE FROM seen WHERE source <> 'SMS' AND received_at < ?", monthAgo)
             t.change("DELETE FROM log WHERE id <= (SELECT id FROM log ORDER BY id DESC LIMIT 1 OFFSET ?)", MAX_LOG_LINES)
         }
         db.eraseOldPages()
-        db.deleteOldCopies(now)
     }
 
     private fun addDeliveryLog(t: SQLiteDatabase, at: Long, kind: String, detail: String, id: Long) {
@@ -319,6 +342,7 @@ class MessageStore(private val db: Db) {
 
     internal companion object {
         private const val MAX_LOG_LINES = 2000
+        private const val MIN_SEEN = 1000
         private const val SENT = "sent"
         private const val RECEIVED = "received"
         private const val MESSAGE_COLUMNS = 11

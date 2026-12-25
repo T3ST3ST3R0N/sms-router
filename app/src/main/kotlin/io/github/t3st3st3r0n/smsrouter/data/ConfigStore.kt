@@ -17,21 +17,24 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
     /** Destinations that a caller may not know about, because they could not be read at least once. */
     private val everLost: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** [destination] is null if it cannot be read, for now or for good. */
-    private class Stored(val id: String, val destination: Destination?, val incomplete: Boolean)
+    private class Stored(val id: String, val sealed: ByteArray, val incomplete: Boolean)
 
     /** Leaves out the destinations of [lostDestinationIds]. Their rules stay, so messages wait for them. */
     fun load(): Config {
         // One transaction, so that rules and destinations belong together.
         val (stored, rules) = db.transaction { t ->
-            stored(t) to t.queryAll("SELECT json FROM rules ORDER BY position, rowid") { ConfigCodec.ruleFromJson(it.getString(0)) }
+            stored(t) to t.queryAll("SELECT json FROM rules ORDER BY position, rowid") { it.getString(0) }
         }
-        val readable = stored.filter { it.destination != null }
-        return Config(readable.map { it.destination!! }, rules, readable.filter { it.incomplete }.mapTo(LinkedHashSet()) { it.id })
+        val opened = stored.map { it to open(it) }
+        return Config(
+            opened.mapNotNull { (_, destination) -> destination },
+            rules.map(ConfigCodec::ruleFromJson),
+            opened.filter { (row, destination) -> row.incomplete && destination != null }.mapTo(LinkedHashSet()) { (row, _) -> row.id },
+        )
     }
 
     /** Destinations that cannot be decrypted. The user can enter them again, or they may come back by themselves. */
-    fun lostDestinationIds(): List<String> = db.read(::stored).filter { it.destination == null }.map { it.id }
+    fun lostDestinationIds(): List<String> = db.read(::stored).filter { open(it) == null }.map { it.id }
 
     /** Adds [r] at the end, or updates it in place. */
     fun saveRule(r: Rule) {
@@ -85,8 +88,9 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
         val rules = c.rules.map { it.id to ConfigCodec.ruleToJson(it) }
         if (c.rules.any { it.enabled }) startForwarding()
         val newIds = c.destinations.mapTo(HashSet()) { it.id }
+        val missing = db.read(::stored).filter { it.id !in newIds && open(it) != null && it.id !in everLost }
         db.transaction { t ->
-            for (old in stored(t)) if (old.id !in newIds && old.id !in everLost) deleteDestination(t, old.id)
+            missing.forEach { deleteDestination(t, it.id) }
             c.destinations.forEachIndexed { i, d ->
                 t.change("DELETE FROM destinations WHERE id = ?", d.id)
                 t.change(
@@ -106,15 +110,19 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
 
     private fun stored(t: SQLiteDatabase): List<Stored> =
         t.queryAll("SELECT id, sealed, incomplete FROM destinations ORDER BY position, rowid") {
-            val id = it.getString(0)
-            val destination = try {
-                secrets.open(it.getBlob(1))?.let(ConfigCodec::destinationFromJson)
-            } catch (e: SetupLinkException) {
-                null
-            }
-            if (destination == null) everLost += id
-            Stored(id, destination, it.getInt(2) != 0)
+            Stored(it.getString(0), it.getBlob(1), it.getInt(2) != 0)
         }
+
+    /** Null if it cannot be read, for now or for good. Can be slow, so never call this in a transaction. */
+    private fun open(row: Stored): Destination? {
+        val destination = try {
+            secrets.open(row.sealed)?.let(ConfigCodec::destinationFromJson)
+        } catch (e: SetupLinkException) {
+            null
+        }
+        if (destination == null) everLost += row.id
+        return destination
+    }
 
     private fun deleteDestination(t: SQLiteDatabase, id: String) {
         t.change("DELETE FROM destinations WHERE id = ?", id)
@@ -122,7 +130,5 @@ class ConfigStore(private val db: Db, private val secrets: Secrets) {
     }
 
     /** Before the rule is saved: a rule without this time would miss messages. */
-    private fun startForwarding() {
-        if (Settings.forwardingSince == 0L) Settings.forwardingSince = System.currentTimeMillis()
-    }
+    private fun startForwarding() = Settings.startForwarding(System.currentTimeMillis())
 }

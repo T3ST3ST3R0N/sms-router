@@ -2,6 +2,8 @@ package io.github.t3st3st3r0n.smsrouter.core
 
 object RetryPolicy {
     private const val FIRST_MS = 10_000L
+
+    /** No delay is ever longer. */
     const val LONGEST_MS = 3_600_000L
 
     /** Enough doublings to pass [LONGEST_MS], and few enough to never overflow. */

@@ -379,8 +379,11 @@ class MessageStoreTest {
     @Test fun clockFarAheadDoesNotForgetWhatWasSeen() {
         val scan = List(5) { sms("day $it", T - it * DAY) }
         store.acceptInbox(scan)
+        val sql = "INSERT INTO seen (message_key, source, sent_at, received_at, by_broadcast) VALUES ('k', 'NOTIFICATION', $T, $T, 1)"
+        db.transaction { t -> repeat(1000) { t.execSQL(sql) } }
         Settings.lastInboxCheck = T + 3000 * DAY
         store.prune(T + 3000 * DAY, 7)
+        assertEquals("only the notifications", 5L, rows("seen"))
         assertEquals(0, store.acceptInbox(scan))
     }
 

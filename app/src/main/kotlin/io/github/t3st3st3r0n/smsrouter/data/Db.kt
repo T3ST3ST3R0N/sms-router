@@ -8,7 +8,6 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /**
  * The database file. The app must share one instance, because all access goes through its lock: a damaged file can only
@@ -17,7 +16,8 @@ import java.util.concurrent.TimeUnit
  * Failures throw: [SQLiteException], or [IOException] if a damaged file could not be replaced. Then nothing was stored.
  *
  * Android would delete a damaged file. Here it is renamed, an empty database takes its place, and
- * [Settings.databaseDamagedAt] says so.
+ * [Settings.databaseDamagedAt] says so. At most three such copies stay. The first ones most likely hold the real data,
+ * so a new copy only ever replaces the last one, and [Settings.replacedCopies] counts that.
  */
 class Db(context: Context, private val name: String = "router.db") {
     private val file: File = context.getDatabasePath(name)
@@ -63,26 +63,29 @@ class Db(context: Context, private val name: String = "router.db") {
 
     /**
      * Removes deleted text from the write-ahead log too, where older versions of a page can stay for a long time.
-     * It is already gone from the database itself. If this fails, nothing is lost and the next call does it.
+     * It is already gone from the database itself. If this fails, nothing is lost and the next call does it, so this
+     * never throws: it runs after a transaction that was stored.
      */
     fun eraseOldPages() {
         try {
             read { db -> db.queryAll("PRAGMA wal_checkpoint(TRUNCATE)") {} }
         } catch (e: SQLiteException) {
             // See above. Damage was handled in read.
+        } catch (e: IOException) {
+            // A damaged file could not be replaced. The next call finds the damage again.
         }
     }
 
-    /** Damaged files hold messages that nobody can delete, so only the newest three stay, for 30 days. */
-    fun deleteOldCopies(now: Long) {
-        val prefix = name + COPY
-        val copies = file.parentFile?.list().orEmpty().filter { it.startsWith(prefix) }
-        val times = copies.map { it.removePrefix(prefix).removeSuffix(WAL).toLongOrNull() ?: 0 }
-        val kept = times.distinct().sortedDescending().take(3).filter { it > now - TimeUnit.DAYS.toMillis(30) }
-        copies.zip(times).filter { (_, time) -> time !in kept }.forEach { (copy, _) -> File(file.parentFile, copy).delete() }
+    /**
+     * Deletes all damaged copies. They hold readable messages, but maybe the only ones, so only the user decides this.
+     * Returns false if one could not be deleted.
+     */
+    @Synchronized
+    fun deleteDamagedCopies(): Boolean {
+        val copies = (1..MAX_COPIES).flatMap(::copyFiles)
+        copies.forEach(File::delete)
+        return copies.none(File::exists)
     }
-
-    fun deleteDamagedCopies(): Boolean = false
 
     @Synchronized
     fun close() = helper.close()
@@ -104,12 +107,15 @@ class Db(context: Context, private val name: String = "router.db") {
             // The file is damaged, so this can fail too.
         }
         // First, because it must not happen unnoticed.
-        val now = System.currentTimeMillis()
-        Settings.databaseDamagedAt = now
+        Settings.databaseDamagedAt = System.currentTimeMillis()
+        val copy = (1..MAX_COPIES).firstOrNull { n -> copyFiles(n).none(File::exists) } ?: MAX_COPIES.also { last ->
+            Settings.replacedCopies++
+            copyFiles(last).forEach(File::delete)
+        }
         // The log goes first: SQLite would apply a log that stays behind to the new database.
-        for (suffix in listOf(WAL, "")) {
-            val from = File(file.path + suffix)
-            if (from.exists() && !from.renameTo(File("${file.path}$COPY$now$suffix"))) {
+        val files = listOf(File(file.path + WAL), file)
+        for ((from, to) in files.zip(copyFiles(copy))) {
+            if (from.exists() && !from.renameTo(to)) {
                 throw IOException("The damaged database could not be renamed")
             }
         }
@@ -117,8 +123,11 @@ class Db(context: Context, private val name: String = "router.db") {
         damaged = false
     }
 
+    /** The log and the database of copy [n]. */
+    private fun copyFiles(n: Int) = listOf(File("${file.path}.damaged-$n$WAL"), File("${file.path}.damaged-$n"))
+
     private companion object {
-        const val COPY = ".damaged-"
+        const val MAX_COPIES = 3
         const val WAL = "-wal"
 
         /**
@@ -136,10 +145,10 @@ class Db(context: Context, private val name: String = "router.db") {
                     contact TEXT, body BLOB NOT NULL, sim_slot INTEGER, sim_label TEXT, sent_at INTEGER NOT NULL,
                     received_at INTEGER NOT NULL, app TEXT, title BLOB, evaluated INTEGER NOT NULL DEFAULT 0)""",
                 // The inbox times are those of the inbox row that claimed the entry, or null.
-                """CREATE TABLE seen (id INTEGER PRIMARY KEY, message_key TEXT NOT NULL, sent_at INTEGER NOT NULL,
-                    received_at INTEGER NOT NULL, by_broadcast INTEGER NOT NULL,
+                """CREATE TABLE seen (id INTEGER PRIMARY KEY, message_key TEXT NOT NULL, source TEXT NOT NULL,
+                    sent_at INTEGER NOT NULL, received_at INTEGER NOT NULL, by_broadcast INTEGER NOT NULL,
                     inbox_sent_at INTEGER, inbox_received_at INTEGER)""",
-                "CREATE INDEX seen_key ON seen (message_key)",
+                "CREATE INDEX seen_key ON seen (message_key, source)",
                 // AUTOINCREMENT, so that the log can never point to a newer delivery with the same id.
                 """CREATE TABLE deliveries (id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT NOT NULL,
                     rule_id TEXT NOT NULL, text_template TEXT NOT NULL, destination_id TEXT NOT NULL, zone TEXT NOT NULL,

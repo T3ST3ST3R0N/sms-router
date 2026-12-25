@@ -17,7 +17,8 @@ class SecretsException(cause: Throwable) : Exception("The Android Keystore could
  * Encrypts with AES-GCM and a key that never leaves the Android Keystore. The key works while the phone is locked.
  *
  * On some phones a key fails to load, for a moment or for good. So a key is never replaced or deleted: if none works,
- * [seal] adds another one. The sealed bytes name their key, and can be opened again as soon as that key works.
+ * [seal] adds another one. The sealed bytes name their key, and can be opened again as soon as that key works. Only a
+ * new key that does not work is deleted at once, because nothing uses it.
  *
  * Sealed bytes: format version (1), key id (8), nonce (12), then the encrypted text with its 16 byte tag.
  */
@@ -28,9 +29,19 @@ class Secrets(private val openKeyStore: () -> KeyStore = ::androidKeyStore) {
             val keys = openKeyStore()
             val ids = keys.aliases().toList().filter { it.startsWith(ALIAS) }.map { it.removePrefix(ALIAS) }.sorted()
             ids.firstNotNullOfOrNull { id -> runCatching { encrypt(id, load(keys, id), plain) }.getOrNull() }
-                ?: newId().let { encrypt(it, newKey(it), plain) }
+                ?: sealWithNewKey(keys, plain)
         } catch (e: Exception) {
             throw SecretsException(e)
+        }
+    }
+
+    private fun sealWithNewKey(keys: KeyStore, plain: String): ByteArray {
+        val id = newId()
+        try {
+            return encrypt(id, newKey(id), plain)
+        } catch (e: Exception) {
+            runCatching { keys.deleteEntry(ALIAS + id) }
+            throw e
         }
     }
 
@@ -52,7 +63,10 @@ class Secrets(private val openKeyStore: () -> KeyStore = ::androidKeyStore) {
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val nonce = cipher.iv
         check(nonce.size == NONCE_BYTES)
-        return byteArrayOf(VERSION) + id.hexToBytes() + nonce + cipher.doFinal(plain.toByteArray())
+        val sealed = byteArrayOf(VERSION) + id.hexToBytes() + nonce + cipher.doFinal(plain.toByteArray())
+        // Some phones make keys that cannot be loaded.
+        check(open(sealed) == plain) { "The key does not work" }
+        return sealed
     }
 
     private fun load(keys: KeyStore, id: String): SecretKey =
