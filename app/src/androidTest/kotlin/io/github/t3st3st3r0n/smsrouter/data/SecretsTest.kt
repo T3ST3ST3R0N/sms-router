@@ -60,7 +60,8 @@ class SecretsTest {
 
     @Test fun keyThatFailsToLoadIsKeptAndWorksLater() {
         val old = Secrets().seal(text)
-        val broken = Secrets { fakeKeys(androidKeys().aliases().toList()::contains) }
+        val failing = androidKeys().aliases().toList()
+        val broken = Secrets { fakeKeys(fails = { it in failing }) }
         assertNull(broken.open(old))
         val new = broken.seal(text)
         assertEquals(text, Secrets().open(old))
