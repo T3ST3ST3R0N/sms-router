@@ -337,8 +337,9 @@ class MessageStoreTest {
     }
 
     @Test fun logIsCappedAndNewestFirst() {
-        val (d) = deliver(sms("a"), "d1")
-        db.transaction { repeat(2100) { i -> store.markRetry(d.id, 0, "note $i") } }
+        db.transaction { t ->
+            repeat(2100) { t.execSQL("INSERT INTO log (at, kind, sender, detail) VALUES ($it, 'RETRY', 'a', 'note $it')") }
+        }
         store.prune(System.currentTimeMillis(), 7)
         assertEquals(2000, store.log(5000).size)
         assertEquals(listOf("note 2099", "note 2098"), store.log(2).map { it.detail })
