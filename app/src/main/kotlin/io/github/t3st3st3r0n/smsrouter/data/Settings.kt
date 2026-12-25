@@ -54,6 +54,14 @@ object Settings {
         get() = prefs.getLong("databaseDamagedAt", 0)
         set(v) = save { putLong("databaseDamagedAt", v) }
 
+    var replacedCopies: Int
+        get() = prefs.getInt("replacedCopies", 0)
+        set(v) = save { putInt("replacedCopies", v) }
+
+    fun startForwarding(now: Long) = Unit
+
+    fun correctTimes(now: Long) = Unit
+
     private fun save(edit: SharedPreferences.Editor.() -> Unit) {
         if (!prefs.edit().apply(edit).commit()) throw IOException("Settings could not be saved")
     }

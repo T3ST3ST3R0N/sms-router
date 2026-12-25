@@ -60,7 +60,7 @@ class SecretsTest {
 
     @Test fun keyThatFailsToLoadIsKeptAndWorksLater() {
         val old = Secrets().seal(text)
-        val broken = Secrets { FakeKeyStore(FailingKeys(androidKeys().aliases().toList())) }
+        val broken = Secrets { fakeKeys(androidKeys().aliases().toList()::contains) }
         assertNull(broken.open(old))
         val new = broken.seal(text)
         assertEquals(text, Secrets().open(old))
@@ -69,8 +69,20 @@ class SecretsTest {
 
     @Test fun keyThatOnlySeemsToBeGoneIsKept() {
         val old = Secrets().seal(text)
-        Secrets { FakeKeyStore(FailingKeys(emptyList())) }.seal(text)
+        val hidden = androidKeys().aliases().toList()
+        Secrets { fakeKeys(fails = { false }, hidden = hidden) }.seal(text)
         assertEquals(text, Secrets().open(old))
+    }
+
+    /** Otherwise saving would report success for something that can never be read. */
+    @Test fun newKeyThatCannotBeLoadedIsNotUsed() {
+        val broken = Secrets { fakeKeys(fails = { true }) }
+        repeat(2) { assertThrows(SecretsException::class.java) { broken.seal(text) } }
+        assertEquals("useless keys do not pile up", 0, androidKeys().size())
+
+        val old = Secrets().seal(text)
+        assertThrows(SecretsException::class.java) { broken.seal(text) }
+        assertEquals("a key that may be in use stays", text, Secrets().open(old))
     }
 
     @Test fun failedSealThrowsWithoutTheText() {
@@ -90,21 +102,23 @@ class SecretsTest {
     }
 }
 
-private class FakeKeyStore(spi: KeyStoreSpi) : KeyStore(spi, null, "fake") {
-    init {
-        load(null, null)
+/** The real key store, but keys for which [fails] is true cannot be loaded, and [hidden] ones seem to be gone. */
+private fun fakeKeys(fails: (String) -> Boolean, hidden: List<String> = emptyList()): KeyStore =
+    object : KeyStore(FakeKeys(androidKeys(), fails, hidden), null, "fake") {}.apply { load(null, null) }
+
+private class FakeKeys(val real: KeyStore, val fails: (String) -> Boolean, val hidden: List<String>) : KeyStoreSpi() {
+    override fun engineGetKey(alias: String, password: CharArray?): Key? = when {
+        alias in hidden -> null
+        fails(alias) -> throw UnrecoverableKeyException("Invented failure")
+        else -> real.getKey(alias, null)
     }
-}
 
-/** A key store that lists [names] but cannot load any of them. */
-private class FailingKeys(private val names: List<String>) : KeyStoreSpi() {
-    override fun engineGetKey(alias: String, password: CharArray?): Key? =
-        if (alias in names) throw UnrecoverableKeyException("Invented failure") else null
+    private fun names() = real.aliases().toList() - hidden.toSet()
 
-    override fun engineAliases(): Enumeration<String> = Collections.enumeration(names)
-    override fun engineContainsAlias(alias: String) = alias in names
-    override fun engineSize() = names.size
-    override fun engineIsKeyEntry(alias: String) = alias in names
+    override fun engineAliases(): Enumeration<String> = Collections.enumeration(names())
+    override fun engineContainsAlias(alias: String) = alias in names()
+    override fun engineSize() = names().size
+    override fun engineIsKeyEntry(alias: String) = alias in names()
     override fun engineIsCertificateEntry(alias: String) = false
     override fun engineGetCertificateChain(alias: String): Array<Certificate>? = null
     override fun engineGetCertificate(alias: String): Certificate? = null
@@ -112,7 +126,7 @@ private class FailingKeys(private val names: List<String>) : KeyStoreSpi() {
     override fun engineGetCreationDate(alias: String): Date? = null
     override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
     override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
-    override fun engineDeleteEntry(alias: String): Unit = throw KeyStoreException("Read only")
+    override fun engineDeleteEntry(alias: String): Unit = real.deleteEntry(alias)
     override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<Certificate>?): Unit =
         throw KeyStoreException("Read only")
     override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<Certificate>?): Unit =

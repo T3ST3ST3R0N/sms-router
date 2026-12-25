@@ -100,16 +100,41 @@ class DbTest {
         assertEquals(listOf("new"), MessageStore(storage.open()).unevaluated().map { it.body })
     }
 
-    @Test fun damagedCopiesAreLimited() {
-        val now = System.currentTimeMillis()
+    /** The first one most likely holds the real data, and the later ones are nearly empty. */
+    @Test fun firstDamagedCopyIsNeverReplaced() {
+        for (i in 1..5) {
+            storage.file.writeBytes(ByteArray(4096) { i.toByte() })
+            storage.open().apply { eraseOldPages() }.close()
+            assertEquals(maxOf(0, i - 3), Settings.replacedCopies)
+        }
+        assertEquals(listOf(1, 2, 5), storage.copies().map { it.readBytes()[0].toInt() })
+    }
+
+    @Test fun onlyTheUserDeletesDamagedCopies() {
+        storage.file.writeBytes(ByteArray(4096) { 1 })
         val db = storage.open()
-        fun copy(age: Long) = File("${storage.file.path}.damaged-${now - age}").apply { writeText("x") }
-        val old = copy(31 * DAY)
-        val oldWal = File("${old.path}-wal").apply { writeText("x") }
-        val recent = List(4) { copy(it * DAY) }
-        db.deleteOldCopies(now)
-        assertEquals(recent.take(3).toSet(), storage.copies().toSet())
-        assertTrue(!oldWal.exists())
+        val store = MessageStore(db)
+        store.acceptBroadcast(sms("a"))
+        File("${storage.copies().single().path}-wal").writeText("x")
+        store.prune(System.currentTimeMillis() + 1000 * DAY, 7)
+        assertEquals(1, storage.copies().size)
+
+        assertTrue(db.deleteDamagedCopies())
+        assertEquals(emptyList<File>(), storage.files().filter { "damaged" in it.name })
+        assertEquals("the database in use stays", 1, store.unevaluated().size)
+    }
+
+    /** It runs after a commit, so throwing would say that nothing was stored. */
+    @Test fun cleaningNeverThrows() {
+        storage.file.writeBytes(ByteArray(4096) { 1 })
+        val db = storage.open()
+        storage.breakSettings()
+        db.eraseOldPages()
+        assertEquals("not without a record", emptyList<File>(), storage.copies())
+        storage.repairSettings()
+        assertTrue(MessageStore(db).acceptBroadcast(sms("a")))
+        assertEquals(1, storage.copies().size)
+        assertTrue(Settings.databaseDamagedAt > 0)
     }
 
     @Test fun newerDatabaseIsRefusedAndStays() {

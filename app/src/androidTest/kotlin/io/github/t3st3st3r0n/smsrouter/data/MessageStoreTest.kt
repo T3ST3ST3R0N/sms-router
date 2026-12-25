@@ -4,6 +4,7 @@ import android.database.DatabaseUtils
 import io.github.t3st3st3r0n.smsrouter.core.Condition
 import io.github.t3st3st3r0n.smsrouter.core.Message
 import io.github.t3st3st3r0n.smsrouter.core.Outcome
+import io.github.t3st3st3r0n.smsrouter.core.RetryPolicy
 import io.github.t3st3st3r0n.smsrouter.core.Rule
 import io.github.t3st3st3r0n.smsrouter.core.RuleResult
 import io.github.t3st3st3r0n.smsrouter.core.SeenMatcher
@@ -124,6 +125,25 @@ class MessageStoreTest {
         assertEquals(1, store.acceptInbox(listOf(sms("hello", T + MINUTE))))
     }
 
+    /** A bank app can show the same text that the bank sends by SMS. */
+    @Test fun notificationNeverHidesAnSms() {
+        val sms = sms("hello", T, T, sender = "MyBank")
+        val shown = sms.copy(id = "n1", source = Source.NOTIFICATION, app = "com.example.bank", sim = null)
+        assertTrue(store.acceptBroadcast(shown))
+        assertEquals("found by the inbox", 1, store.acceptInbox(listOf(sms)))
+        assertEquals("only once", 0, store.acceptInbox(listOf(sms)))
+        assertFalse(store.acceptBroadcast(sms.copy(id = "b1")))
+        assertFalse(store.acceptBroadcast(shown.copy(id = "n2")))
+        assertEquals(setOf(sms, shown), store.unevaluated().toSet())
+    }
+
+    @Test fun smsNeverHidesANotification() {
+        val sms = sms("hello", T, T, sender = "MyBank")
+        assertEquals(1, store.acceptInbox(listOf(sms)))
+        assertTrue(store.acceptBroadcast(sms.copy(id = "n1", source = Source.NOTIFICATION)))
+        assertEquals(2, store.unevaluated().size)
+    }
+
     @Test fun wholeScanOrNothing() {
         val bad = listOf(sms("a"), sms("b").copy(id = "same"), sms("c").copy(id = "same"))
         assertTrue(runCatching { store.acceptInbox(bad) }.isFailure)
@@ -218,6 +238,21 @@ class MessageStoreTest {
         val wrong = System.currentTimeMillis() + 1000 * DAY
         store.markRetry(d.id, wrong, "500")
         assertEquals(listOf(d.id), due().map { it.id })
+        assertEquals("nextAt agrees", 0L, store.nextAt())
+        store.postpone("d1", System.currentTimeMillis() + MINUTE)
+        assertEquals("a new time counts again", emptyList<Delivery>(), due())
+    }
+
+    /** The longest delay that RetryPolicy gives. A later time can only come from another clock. */
+    @Test fun delaysUpToOneHourAreRespected() {
+        val now = System.currentTimeMillis()
+        val hour = RetryPolicy.LONGEST_MS
+        deliver(sms("a"), "d1")
+        store.postpone("d1", now + hour)
+        assertEquals(emptyList<Delivery>(), store.due(now))
+        assertEquals(now + hour, store.nextAt(now))
+        assertEquals("the clock was set back", 1, store.due(now - 1).size)
+        assertEquals(0L, store.nextAt(now - 1))
     }
 
     @Test fun retriesCountAndKeepTheReason() {
@@ -321,19 +356,56 @@ class MessageStoreTest {
         val day = { n: Int -> sms("day $n", T - n * DAY) }
         val scan = listOf(day(29), day(31), day(46), day(48))
         store.acceptInbox(scan)
+        // The newest 1000 always stay, whatever their age.
+        val sql = "INSERT INTO seen (message_key, source, sent_at, received_at, by_broadcast) VALUES ('k', 'SMS', $T, $T, 1)"
+        db.transaction { t -> repeat(1000) { t.execSQL(sql) } }
+        fun left() = rows("seen") - 1000
 
         Settings.lastInboxCheck = 0
         store.prune(T, 7)
-        assertEquals("never checked", 4L, rows("seen"))
+        assertEquals("never checked", 4L, left())
 
         Settings.lastInboxCheck = T - 40 * DAY
         store.prune(T, 7)
-        assertEquals("7 days before the last check", 3L, rows("seen"))
+        assertEquals("7 days before the last check", 3L, left())
         assertEquals(0, store.acceptInbox(scan.take(3)))
 
         Settings.lastInboxCheck = T
         store.prune(T, 7)
-        assertEquals("30 days", 1L, rows("seen"))
+        assertEquals("30 days", 1L, left())
+    }
+
+    /** The next scan with the right clock would forward all of them again. */
+    @Test fun clockFarAheadDoesNotForgetWhatWasSeen() {
+        val scan = List(5) { sms("day $it", T - it * DAY) }
+        store.acceptInbox(scan)
+        Settings.lastInboxCheck = T + 3000 * DAY
+        store.prune(T + 3000 * DAY, 7)
+        assertEquals(0, store.acceptInbox(scan))
+    }
+
+    @Test fun pruneCorrectsTimesFromAClockThatWasAhead() {
+        val (sent, waiting) = deliver(sms("SENT-BODY"), "d1", "d2")
+        store.markSent(sent.id, "200")
+        // Seen from ten days ago, everything here happened in the future.
+        val now = System.currentTimeMillis() - 10 * DAY
+        store.prune(now, 7)
+        assertEquals("the alert for stuck messages works again", now, store.counts().oldestWaitingAt)
+        store.prune(now + 7 * DAY, 7)
+        assertEquals("not yet 7 days", 2L, rows("deliveries"))
+        store.prune(now + 7 * DAY + 1, 7)
+        assertEquals("does not stay for years", 1L, rows("deliveries"))
+        assertEquals(listOf(waiting.id), due().map { it.id })
+    }
+
+    @Test fun pruneWithAResetClockChangesNothing() {
+        val (sent) = deliver(sms("a"), "d1", "d2")
+        store.markSent(sent.id, "200")
+        val before = store.counts()
+        store.prune(5_000, 7)
+        assertEquals(before, store.counts())
+        assertEquals(2L, rows("deliveries"))
+        assertEquals(1L, rows("seen"))
     }
 
     @Test fun logIsCappedAndNewestFirst() {

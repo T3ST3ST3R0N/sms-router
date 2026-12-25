@@ -7,6 +7,8 @@ import io.github.t3st3st3r0n.smsrouter.core.RuleResult
 import io.github.t3st3st3r0n.smsrouter.core.SampleConfig
 import io.github.t3st3st3r0n.smsrouter.data.TestStorage.Companion.sms
 import java.security.KeyStoreException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -198,6 +200,33 @@ class ConfigStoreTest {
         store.saveRule(off)
         store.saveRule(off.copy(enabled = true))
         assertEquals("only the first time", 5L, Settings.forwardingSince)
+    }
+
+    @Test fun savingARuleCorrectsAStartInTheFuture() {
+        val before = System.currentTimeMillis()
+        Settings.forwardingSince = before + TestStorage.DAY
+        open().saveRule(sample.rules[1])
+        assertTrue(Settings.forwardingSince in before..System.currentTimeMillis())
+    }
+
+    /** The Keystore can be slow, and an SMS must not wait for it. */
+    @Test fun databaseIsFreeWhileTheKeystoreWorks() {
+        open().replaceAll(sample)
+        val db = storage.open()
+        val thread = Executors.newSingleThreadExecutor()
+        var calls = 0
+        val store = ConfigStore(db, Secrets {
+            calls++
+            thread.submit { MessageStore(db).counts() }.get(5, TimeUnit.SECONDS)
+            TestStorage.androidKeys()
+        })
+        assertEquals(sample, store.load())
+        assertEquals(emptyList<String>(), store.lostDestinationIds())
+        store.saveDestination(SampleConfig.hook)
+        store.replaceAll(Config(listOf(SampleConfig.form), emptyList()))
+        assertEquals(listOf(SampleConfig.form), open().load().destinations)
+        assertTrue(calls > 0)
+        thread.shutdown()
     }
 
     @Test fun importWithAnEnabledRuleStartsForwarding() {

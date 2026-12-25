@@ -194,7 +194,7 @@ class MessageStore(private val db: Db) {
     }
 
     /** When the next delivery may be sent: 0 means at once, and null means that none is waiting. */
-    fun nextAt(): Long? = db.read { d ->
+    fun nextAt(now: Long = System.currentTimeMillis()): Long? = db.read { d ->
         d.queryAll("SELECT MIN(next_at) FROM deliveries WHERE state = 'WAITING'") { it.longOrNull(0) }.single()
     }
 

@@ -82,6 +82,8 @@ class Db(context: Context, private val name: String = "router.db") {
         copies.zip(times).filter { (_, time) -> time !in kept }.forEach { (copy, _) -> File(file.parentFile, copy).delete() }
     }
 
+    fun deleteDamagedCopies(): Boolean = false
+
     @Synchronized
     fun close() = helper.close()
 
