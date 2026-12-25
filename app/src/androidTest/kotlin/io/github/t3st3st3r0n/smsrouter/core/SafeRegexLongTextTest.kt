@@ -1,5 +1,6 @@
 package io.github.t3st3st3r0n.smsrouter.core
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,5 +14,10 @@ class SafeRegexLongTextTest {
         val body = "xy".repeat(255 * 153 / 2) + "z"
         assertTrue(SafeRegex(10_000).find("^(x|y)*z$", body))
         assertTrue(SafeRegex(10_000).find("^(?:(x)|(y)|(z))*$", body))
+    }
+
+    /** If this fails, Android has become better, and the notes about it here and in SafeRegex can go. */
+    @Test fun hugeTextIsSilentlyMissed() {
+        assertFalse(SafeRegex(10_000).find("^(x|y)*z$", "xy".repeat(500_000) + "z"))
     }
 }
