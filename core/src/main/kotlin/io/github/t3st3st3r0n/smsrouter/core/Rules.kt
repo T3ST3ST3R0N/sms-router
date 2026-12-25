@@ -7,12 +7,18 @@ import java.util.regex.PatternSyntaxException
 
 enum class TextOp { EXACT, CONTAINS, NOT_CONTAINS, REGEX }
 
+// Log and exception text can include toString, so here it never shows names, numbers or searched text.
+
 /** Text comparisons ignore case, except [TextOp.REGEX], where the pattern decides. */
 sealed interface Condition {
     /** Compares both the number and the contact name. */
-    data class Sender(val op: TextOp, val value: String) : Condition
+    data class Sender(val op: TextOp, val value: String) : Condition {
+        override fun toString() = "Sender($op)"
+    }
 
-    data class Body(val op: TextOp, val value: String) : Condition
+    data class Body(val op: TextOp, val value: String) : Condition {
+        override fun toString() = "Body($op)"
+    }
 
     data class SimSlot(val slot: Int) : Condition
 
@@ -41,7 +47,9 @@ data class Rule(
     val textTemplate: String = "{{body}}",
     val stopAfterMatch: Boolean = false,
     val skipCodes: Boolean = true,
-)
+) {
+    override fun toString() = "Rule(id=$id, source=$source)"
+}
 
 /** The result of one condition. [error] says why it could not be checked, and never quotes the message. */
 data class Trace(val condition: Condition, val matched: Boolean, val error: String?)

@@ -16,4 +16,7 @@ data class Message(
     val receivedAt: Long,
     val app: String? = null,
     val title: String? = null,
-)
+) {
+    // Log and exception text can include this, so it shows nothing private.
+    override fun toString() = "Message(id=$id, source=$source)"
+}
