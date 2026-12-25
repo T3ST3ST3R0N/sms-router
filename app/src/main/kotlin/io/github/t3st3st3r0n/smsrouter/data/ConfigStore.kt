@@ -36,9 +36,31 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
     /** Destinations that cannot be decrypted. The user can enter them again, or they may come back by themselves. */
     fun lostDestinationIds(): List<String> = db.read(::stored).filter { open(it) == null }.map { it.id }
 
-    /** A locked or incomplete destination still exists, even when it cannot be used. */
-    fun containsDestination(id: String) = db.read { t ->
-        t.queryAll("SELECT 1 FROM destinations WHERE id = ?", id) { true }.isNotEmpty()
+    internal fun rules(): List<Rule> = db.read { t ->
+        t.queryAll("SELECT json FROM rules ORDER BY position, rowid") { it.getString(0) }
+    }.map(ConfigCodec::ruleFromJson)
+
+    internal sealed interface Target {
+        data object Finished : Target
+        data object Deleted : Target
+        data object Locked : Target
+        class Ready(val destination: Destination) : Target
+    }
+
+    /** Read the current destination and waiting state together, even if an id was reused. */
+    internal fun target(delivery: Delivery): Target {
+        val row = db.read { t ->
+            t.queryAll(
+                """SELECT d.id, d.sealed, d.incomplete FROM deliveries q
+                    LEFT JOIN destinations d ON d.id = q.destination_id
+                    WHERE q.id = ? AND q.message_id = ? AND q.state = 'WAITING'""",
+                delivery.id, delivery.message.id,
+            ) { if (it.isNull(0)) null else Stored(it.getString(0), it.getBlob(1), it.getInt(2) != 0) }
+        }
+        if (row.isEmpty()) return Target.Finished
+        val stored = row.single() ?: return Target.Deleted
+        if (stored.incomplete) return Target.Locked
+        return open(stored)?.let { Target.Ready(it) } ?: Target.Locked
     }
 
     /** Adds [r] at the end, or updates it in place. */

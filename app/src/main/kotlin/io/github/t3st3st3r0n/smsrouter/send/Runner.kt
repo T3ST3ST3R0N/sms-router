@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.SystemClock
 import io.github.t3st3st3r0n.smsrouter.core.*
 import io.github.t3st3st3r0n.smsrouter.data.*
+import io.github.t3st3st3r0n.smsrouter.data.ConfigStore.Target
 import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -20,9 +21,9 @@ internal class Runner(
 ) {
     private val regex = SafeRegex(nanoTime = SystemClock::elapsedRealtimeNanos)
 
-    internal fun evaluate(check: (RuleEngine, Message) -> List<RuleResult>) {
+    internal fun evaluate(messages: List<Message> = store.unevaluated(), check: (RuleEngine, Message) -> List<RuleResult>) {
         val engine = RuleEngine(ZoneId.systemDefault(), regex)
-        for (message in store.unevaluated()) {
+        for (message in messages) {
             val results = try {
                 check(engine, message)
             } catch (_: InterruptedException) {
@@ -37,9 +38,11 @@ internal class Runner(
 
     @Synchronized
     fun run(): RunSummary {
-        val rules = config.load().rules
+        // Do not apply a stale empty rule list to a message received after setup.
+        val messages = store.unevaluated()
+        val rules = config.rules()
         if (rules.isNotEmpty() || Settings.databaseDamagedAt == 0L) {
-            evaluate { engine, message -> engine.evaluate(rules, message) }
+            evaluate(messages) { engine, message -> engine.evaluate(rules, message) }
         }
         val sent = AtomicInteger()
         val failed = AtomicInteger()
@@ -71,22 +74,21 @@ internal class Runner(
 
     private fun deliver(group: List<Delivery>, sent: AtomicInteger, failed: AtomicInteger) {
         val id = group.first().destinationId
-        val current = config.load()
-        val destination = current.destinations.find { it.id == id }
-        if (destination == null || id in current.incompleteIds) {
-            if (config.containsDestination(id)) {
-                store.postpone(id, now() + 60000)
-            } else {
-                for (delivery in group) {
+        for (delivery in group) {
+            val destination = when (val target = config.target(delivery)) {
+                Target.Finished -> continue
+                Target.Locked -> {
+                    store.postpone(id, now() + 60000)
+                    return
+                }
+                Target.Deleted -> {
                     store.markFailed(delivery.id, "DELETED")
                     failed.incrementAndGet()
+                    continue
                 }
+                is Target.Ready -> target.destination
             }
-            return
-        }
-        for (delivery in group) {
             if (!online()) return
-            if (!config.containsDestination(id)) return
             val request = RequestBuilder.build(
                 destination, delivery.textTemplate, delivery.message, Build.MODEL, ZoneId.of(delivery.zone),
             )
