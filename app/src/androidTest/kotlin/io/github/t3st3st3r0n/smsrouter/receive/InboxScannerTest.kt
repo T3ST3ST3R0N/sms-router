@@ -72,6 +72,14 @@ class InboxScannerTest {
         assertEquals(june + 100 * DAY, Settings.lastInboxCheck)
     }
 
+    @Test fun firstRuleChecksInboxEvidenceBeforeChoosingStart() {
+        Settings.forwardingSince = 0
+        row(System.currentTimeMillis() + 150 * DAY)
+        val config = ConfigStore(storage.open(), Secrets(), scanner::newestSent)
+        config.saveRule(io.github.t3st3st3r0n.smsrouter.core.SampleConfig.sms.copy(enabled = true))
+        assertEquals(Long.MAX_VALUE, Settings.forwardingSince)
+    }
+
     @Test fun clockFallsBackAfterSetup() {
         Settings.lastInboxCheck = june
         row(june - DAY)

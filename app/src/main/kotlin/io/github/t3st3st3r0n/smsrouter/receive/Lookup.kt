@@ -9,6 +9,11 @@ import io.github.t3st3st3r0n.smsrouter.core.Sim
 
 /** Optional permissions and provider failures must not block receipt. */
 class Lookup(private val context: Context?) {
+    fun requireInboxPermission() {
+        if (context != null && context.checkSelfPermission(android.Manifest.permission.READ_SMS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) throw SecurityException()
+    }
+
     fun contact(sender: String): String? = try {
         val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(sender))
         context?.contentResolver?.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)?.use {

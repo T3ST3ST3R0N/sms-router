@@ -22,6 +22,7 @@ class InboxScanner(
         })
 
     fun newestSent(): Long? {
+        lookup.requireInboxPermission()
         val cursor = checkNotNull(query(arrayOf("date_sent"), "date_sent > 0", null, "date_sent DESC"))
         return cursor.use { if (it.moveToFirst()) it.getLong(0) else null }
     }
@@ -40,7 +41,7 @@ class InboxScanner(
             val rows = ArrayList<Message>()
             val contacts = mutableMapOf<String, String?>()
             val sims = mutableMapOf<Int, io.github.t3st3st3r0n.smsrouter.core.Sim?>()
-            query(columns, "date >= ? OR date_sent >= ?", arrayOf(since, since), "date ASC")?.use {
+            query(columns, "(date >= ? OR date_sent >= ?)", arrayOf(since, since), "date ASC")?.use {
                 while (it.moveToNext()) {
                     val sender = it.getString(0).orEmpty()
                     val sub = if (it.isNull(4)) -1 else it.getInt(4)
@@ -52,6 +53,7 @@ class InboxScanner(
                     )
                 }
             } ?: return 0
+            lookup.requireInboxPermission()
             val added = store.acceptInbox(rows)
             settings.lastInboxCheck = maxOf(previous, now, settings.lastInboxCheck)
             return added
