@@ -21,6 +21,8 @@ enum class Reason {
 
     /** Changed or cut on the way. */
     DAMAGED,
+
+    /** Too long, or with too many items. */
     TOO_LARGE,
 
     /** Readable, but with a wrong, missing or unknown value. */
@@ -39,13 +41,24 @@ object SetupLink {
     /** The limit for the link, in characters, and for the unpacked JSON, in bytes. */
     private const val MAX_SIZE = 64 * 1024
 
+    private val LIMITS = setOf(
+        ProblemKind.TOO_MANY_DESTINATIONS,
+        ProblemKind.TOO_MANY_RULES,
+        ProblemKind.TOO_MANY_CONDITIONS,
+        ProblemKind.TOO_MANY_REGEXES,
+        ProblemKind.REGEX_TOO_LONG,
+    )
+
     /**
-     * [base] is the address of the web page, normally [WEB_PAGE]. The link holds all secrets of [c].
-     * Throws [SetupLinkException] if [decode] would refuse the link.
+     * [base] is the address of the web page and must be [WEB_PAGE]. An exported file holds this link too.
+     * Without [includeSecrets], every destination is marked as incomplete.
+     *
+     * Throws [SetupLinkException] with the same reason if [decode] would refuse the link.
      */
-    fun encode(c: Config, base: String): String {
+    fun encode(c: Config, base: String, includeSecrets: Boolean = true): String {
+        if (base != WEB_PAGE) throw SetupLinkException(Reason.NOT_A_LINK)
         refuseProblems(c)
-        val json = Json.write(ConfigCodec.toJson(c, includeSecrets = true)).toByteArray()
+        val json = Json.write(ConfigCodec.toJson(c, includeSecrets)).toByteArray()
         if (json.size > MAX_SIZE) throw SetupLinkException(Reason.TOO_LARGE)
         val link = "$base#v1." + Base64.getUrlEncoder().withoutPadding().encodeToString(deflate(json))
         if (link.length > MAX_SIZE) throw SetupLinkException(Reason.TOO_LARGE)
@@ -61,7 +74,8 @@ object SetupLink {
 
     /**
      * Adds [incoming], which must have no [ConfigCheck] problem, after the items of [current]. Everything added gets
-     * a new id, so that it can never replace or use a current item.
+     * a new id, so that it can never replace or use a current item. The result can exceed a limit, so check it before
+     * saving.
      */
     fun merge(current: Config, incoming: Config): Config {
         val newIds = incoming.destinations.associate { it.id to newId() }
@@ -77,7 +91,8 @@ object SetupLink {
     private fun newId() = UUID.randomUUID().toString()
 
     private fun refuseProblems(c: Config) {
-        if (ConfigCheck.problems(c).any()) throw SetupLinkException(Reason.INVALID)
+        val problem = ConfigCheck.problems(c).firstOrNull() ?: return
+        throw SetupLinkException(if (problem.kind in LIMITS) Reason.TOO_LARGE else Reason.INVALID)
     }
 
     /** The part of [link] after the version. */

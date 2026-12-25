@@ -37,7 +37,7 @@ class ConfigTest {
             write(SampleConfig.hook),
         )
         assertEquals(
-            """{"id":"d2","name":"Form","preset":"","method":"POST","url":"http://192.0.2.1/","headers":[],""" +
+            """{"id":"d2","name":"Form","preset":"ntfy","method":"POST","url":"http://192.0.2.1/","headers":[],""" +
                 """"auth":{"type":"basic","user":"fake-secret-user","password":"fake-secret"},""" +
                 """"body":{"type":"form","fields":[{"name":"a","value":"{{text}}"},{"name":"a","value":" "}]},""" +
                 """"success":"200-299","finalFailure":"400","timeoutSec":30,""" +
@@ -119,6 +119,9 @@ class ConfigTest {
     @Test fun anUnreadableAddressIsLeftOutCompletely() {
         val broken = Config(listOf(SampleConfig.open.copy(url = "ftp://fake-secret")), emptyList())
         assertFalse(Json.write(ConfigCodec.toJson(broken, includeSecrets = false)).contains("fake-secret"))
+        // The login holds a "/", so the part before it only looks like a host and port.
+        val login = Config(listOf(SampleConfig.open.copy(url = "https://bob:12/fake@host.example/")), emptyList())
+        assertFalse(Json.write(ConfigCodec.toJson(login, includeSecrets = false)).contains("bob"))
     }
 
     @Test fun incompleteMarkIsKept() {

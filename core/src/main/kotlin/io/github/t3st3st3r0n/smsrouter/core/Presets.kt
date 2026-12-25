@@ -8,6 +8,9 @@ object Presets {
     /** [RequestBuilder] escapes inserted values for this preset. */
     internal const val SLACK = "slack"
 
+    /** Every value [Destination.preset] can have. */
+    internal val NAMES = setOf("webhook", "telegram", "ntfy", "discord", SLACK)
+
     fun webhook(url: String): Destination = post("webhook", "Webhook", url.trim(), mapOf("text" to TEXT))
 
     /** https://core.telegram.org/bots/api#sendmessage */

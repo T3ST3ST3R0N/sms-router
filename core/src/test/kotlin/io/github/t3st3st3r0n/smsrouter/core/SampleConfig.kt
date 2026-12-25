@@ -12,7 +12,7 @@ internal object SampleConfig {
         proxy = Proxy(ProxyType.HTTP, "proxy.example", 8080, "fake-secret-user", "fake-secret"), maxText = 4096,
     )
     val form = Destination(
-        "d2", "Form", "", "POST", "http://192.0.2.1/", emptyList(), Auth.Basic("fake-secret-user", "fake-secret"),
+        "d2", "Form", "ntfy", "POST", "http://192.0.2.1/", emptyList(), Auth.Basic("fake-secret-user", "fake-secret"),
         Body.Form(listOf("a" to "{{text}}", "a" to " ")),
         proxy = Proxy(ProxyType.SOCKS5, "127.0.0.1", 9050, null, null),
     )

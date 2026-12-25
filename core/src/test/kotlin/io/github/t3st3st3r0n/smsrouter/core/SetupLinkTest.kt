@@ -36,6 +36,13 @@ class SetupLinkTest {
         assertEquals(incomplete, SetupLink.decode(SetupLink.encode(incomplete, SetupLink.WEB_PAGE)))
     }
 
+    @Test fun encodeCanLeaveSecretsOut() {
+        val c = SetupLink.decode(SetupLink.encode(config, SetupLink.WEB_PAGE, includeSecrets = false))
+        val json = Json.write(ConfigCodec.toJson(config, includeSecrets = false))
+        assertEquals(ConfigCodec.fromJson(Json.parse(json)), c)
+        assertEquals(Auth.Bearer(""), c.destinations[0].auth)
+    }
+
     @Test fun acceptsWebAndAppLinks() {
         val data = SetupLink.encode(config, SetupLink.WEB_PAGE).substringAfter("#v1.")
         for (link in listOf(web + data, app + data, " \n$web$data\r\n ")) assertEquals(config, SetupLink.decode(link))
@@ -112,6 +119,26 @@ class SetupLinkTest {
         }
     }
 
+    @Test fun refusesUnknownPresetsAndMisleadingText() {
+        fun link(preset: String, name: String) = link(
+            """{"destinations":[{"id":"d1","name":"$name","url":"https://example.com/","preset":"$preset"}]}""",
+        )
+        assertEquals(1, SetupLink.decode(link("slack", "A")).destinations.size)
+        for (s in listOf(link("Slak", "A"), link("slack", ""), link("slack", """a\nb"""), link("slack", """\u202eA"""))) {
+            assertEquals(Reason.INVALID, reason(s))
+        }
+    }
+
+    @Test fun refusesTooManyItems() {
+        val item = """{"type":"body","op":"regex","value":"a"}"""
+        fun link(patterns: Int) = link(
+            """{"destinations":[{"id":"d1","name":"A","url":"https://example.com/"}],"rules":[{"id":"r1","name":"R",""" +
+                """"condition":{"type":"any","items":[${List(patterns) { item }.joinToString(",")}]},"destinationIds":["d1"]}]}""",
+        )
+        assertEquals(1, SetupLink.decode(link(50)).rules.size)
+        assertEquals(Reason.TOO_LARGE, reason(link(51)))
+    }
+
     @Test fun hostileInputOnlyGivesSetupLinkException() {
         val random = Random(1)
         val json = Json.write(ConfigCodec.toJson(config, includeSecrets = true)).toByteArray()
@@ -134,6 +161,12 @@ class SetupLinkTest {
         fun refused(c: Config) =
             assertThrows(SetupLinkException::class.java) { SetupLink.encode(c, SetupLink.WEB_PAGE) }.reason
         assertEquals(Reason.INVALID, refused(Config(emptyList(), config.rules)))
+        val many = Config(List(51) { SampleConfig.open.copy(id = "d$it") }, emptyList())
+        assertEquals(Reason.TOO_LARGE, refused(many))
+        for (base in listOf("", "http://x", "${SetupLink.WEB_PAGE}/", "smsrouter://setup/")) {
+            val e = assertThrows(SetupLinkException::class.java) { SetupLink.encode(config, base) }
+            assertEquals(base, Reason.NOT_A_LINK, e.reason)
+        }
         val long = SampleConfig.open.copy(name = "a".repeat(limit))
         assertEquals(Reason.TOO_LARGE, refused(Config(listOf(long), emptyList())))
         // Fits unpacked, but random text does not get smaller, so the link is too long.

@@ -2,7 +2,7 @@
 
 A setup link holds destinations and rules for SMS Router. Any service can make one, as a link or a QR code, so that its users do not have to type the setup by hand. The app shows what the link contains and adds it only after the user agrees. It never changes or replaces existing items.
 
-This page describes version 1. The same JSON is used for export and import.
+This page describes version 1. A file exported by the app contains the same link as text.
 
 ## A minimal example
 
@@ -59,7 +59,12 @@ def setup_link(config):
     return "https://t3st3st3r0n.github.io/sms-router/setup#v1." + text
 ```
 
-Limits: the link has at most 65,536 characters, and the unpacked JSON at most 65,536 bytes.
+Limits for one link:
+
+- 65,536 characters, and 65,536 bytes of unpacked JSON
+- 50 destinations and 100 rules
+- 500 conditions in all rules together, where each `all`, `any` and `none` counts too
+- 50 `regex` conditions in all rules together, each with at most 1,000 characters (UTF-16 units)
 
 For a QR code, shorter is better: aim for under 500 characters, and test it with a real phone. Leave out fields that have their default value. A QR code can hold at most 2,953 characters of this kind, and codes near that size are hard to scan.
 
@@ -67,12 +72,14 @@ For a QR code, shorter is better: aim for under 500 characters, and test it with
 
 - **A link can hold secrets**, such as tokens and secret addresses. Compression is not encryption: anyone who sees the link or QR code can read them. Treat it like a password. Make one for each user, with a token you can cancel, and do not post it in public.
 - Browsers do not send the part after `#` to the web server. It can still stay in the browser history and in the chat where the link was sent.
-- Before you accept a link, check the hosts and rules the app shows. Accept only links from people or services you trust, because the owner of the host receives your messages.
+- Before you accept a link, check the hosts and rules the app shows. It always shows the real host, whatever the `preset` says. Accept only links from people or services you trust, because the owner of the host receives your messages.
 - The user can export without secrets. Then addresses keep only scheme, host and port, and header values, tokens, logins and passwords are empty. **Body templates, names and rules stay**, with everything written in them, such as a chat id, an ntfy topic, a key typed into the body, or phone numbers in conditions.
 
 ## Fields
 
-A field without a default is required. An optional field may also be `null`, which means the default. Names and words are case sensitive, numbers are integers written without a decimal point, and an object must not repeat a key.
+A field without a default is required. An optional field may also be `null`, which means the default. **Check your spelling: the app ignores fields it does not know.** A misspelled optional field then has its default value, which can forward more than you intended. For example, with `texttemplate` instead of `textTemplate` the whole message is sent. Names and words are case sensitive, numbers are integers written without a decimal point, and an object must not repeat a key.
+
+Names, addresses, proxy hosts, header names and package names must not contain control characters, line breaks or characters that change the text direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), because they could mislead the user who reviews the link. Names must not be blank.
 
 **Top level**
 
@@ -85,9 +92,9 @@ A field without a default is required. An optional field may also be `null`, whi
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `id` | | Any text, used by `destinationIds`. Different for each destination. The app replaces it with its own. |
+| `id` | | Any text that is not blank, used by `destinationIds`. Different for each destination. The app replaces it with its own. |
 | `name` | | Shown to the user |
-| `url` | | `http` or `https` address. The host cannot contain a variable. Write a space as `%20`. |
+| `url` | | `http` or `https` address. The host cannot contain a variable. Write a space as `%20`, and `@` after the host as `%40`. |
 | `method` | `"POST"` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`. `GET` and `HEAD` send no body. |
 | `headers` | `[]` | List of `{"name": ..., "value": ...}` |
 | `auth` | `{"type": "none"}` | See below |
@@ -97,7 +104,7 @@ A field without a default is required. An optional field may also be `null`, whi
 | `timeoutSec` | `30` | 1 to 120 |
 | `proxy` | none | `{"type": ..., "host": ..., "port": ...}` with the type `http` or `socks5`, and optional `user` and `password` |
 | `maxText` | none | Longest `{{text}}` in UTF-16 units. Longer text is cut. |
-| `preset` | `"webhook"` | The form the app shows: `webhook`, `telegram`, `ntfy`, `discord` or `slack`. `slack` also escapes `&`, `<` and `>` in inserted text. |
+| `preset` | `"webhook"` | The form the app shows: `webhook`, `telegram`, `ntfy`, `discord` or `slack`. It does not set the address or the body. `slack` also escapes `&`, `<` and `>` in inserted text. |
 | `incomplete` | `false` | `true` if secrets were left out. The app asks for them before it uses the destination. |
 
 `auth` is one of:
@@ -119,7 +126,7 @@ Variables for the address, header values and body: `{{text}}` (the result of the
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `id` | | Any text, different for each rule. The app replaces it with its own. |
+| `id` | | Any text that is not blank, different for each rule. The app replaces it with its own. |
 | `name` | | Shown to the user |
 | `condition` | | See below |
 | `destinationIds` | | At least one `id` from `destinations`, none of them twice |
@@ -139,9 +146,17 @@ Variables for the address, header values and body: `{{text}}` (the result of the
 | `time` | `fromMinute`, `toMinute` | Minutes since midnight, 0 to 1439. The end is not included. The range may cross midnight, and two equal values mean the whole day. |
 | `weekdays` | `days` | List of `monday` to `sunday` |
 | `app` | `package` | Notifications of the app with this package name |
-| `all`, `any`, `none` | `items` | All, at least one, or none of the conditions in the list. An empty `all` matches every message. |
+| `all`, `any`, `none` | `items` | All, at least one, or none of the conditions in the list. |
 
-`op` is `exact`, `contains`, `excludes` (does not contain) or `regex`. Only `regex` can be case sensitive. Groups can be nested 5 deep.
+**Some conditions match every message**, so use them only if you mean it: an empty `all`, an empty `none`, `contains` or `regex` with an empty `value`, and `time` with two equal values. An empty `any` and an empty `days` list match nothing, so inside `none` they have the opposite effect.
+
+`op` is `exact`, `contains`, `excludes` (does not contain) or `regex`. Only `regex` can be case sensitive, and it finds the pattern anywhere in the text. These rules are only for `sender`:
+
+- `excludes` matches only if neither the number nor the name contains the value. The other operators need just one of the two to match.
+- Spaces and dashes in phone numbers are ignored, and Persian, Arabic and other digits count as 0-9. `regex` is the exception: it sees the sender exactly as received.
+- The country code is not added or removed: `+989120000000` and `09120000000` are different.
+
+Groups can be nested 5 deep.
 
 A `notification` rule must always be limited to named apps: by an `app` condition alone, inside `all`, or in every item of `any`.
 

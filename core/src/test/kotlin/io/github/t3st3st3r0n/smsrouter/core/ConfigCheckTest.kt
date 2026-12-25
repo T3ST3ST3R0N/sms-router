@@ -24,7 +24,8 @@ class ConfigCheckTest {
     @Test fun addresses() {
         val fine = listOf(
             "http://localhost", "HTTPS://example.com:65535/a?b#c", "https://[2001:db8::1]:1/", "http://my_server:8080/",
-            "https://نمونه.example/", "https://user:pass@example.com/{{sender}}", "https://example.com/?chat_id=@name",
+            "https://نمونه.example/", "https://user:pass@example.com/{{sender}}", "https://example.com/?chat_id=%40name",
+            "https://[::]/", "https://[1:2:3:4:5:6:7:8]/", "https://[1::8]/",
         )
         for (u in fine) assertEquals(u, none, ConfigCheck.destination(good.copy(url = u)))
         val bad = listOf(
@@ -32,15 +33,18 @@ class ConfigCheckTest {
             "https://user@/", "https://./", "https://{{sender}}/", "https://example.com:0/", "https://example.com:65536/",
             "https://example.com:/", "https://example.com\\@example.org/", " https://example.com/", "https://example.com/ ",
             "https://example.com/a b", "https://example.com/\r\nX: y", "https://example.com/\u0000",
+            "https://example.com/?chat_id=@name", "https://bob:12/secret@example.com/", "https://[abc]/", "https://[:]/",
+            "https://[1:2]/", "https://[1::2::3]/", "https://[12345::]/", "https://[1:2:3:4:5:6:7:8:9]/", "https://[:1::]/",
+            "https://[1:2:3:4:5:6:7::8]/", "https://[1.2.3.4]/", "https://[]/",
         )
         for (u in bad) assertOnly("url", ProblemKind.BAD_ADDRESS, good.copy(url = u))
     }
 
     @Test fun methods() {
-        for (m in listOf("GET", "post", "PUT", "PATCH", "DELETE", "HEAD")) {
+        for (m in listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")) {
             assertEquals(m, none, ConfigCheck.destination(good.copy(method = m)))
         }
-        for (m in listOf("", "CONNECT", "POST ", "GET / HTTP/1.1\r\n")) {
+        for (m in listOf("", "post", "CONNECT", "POST ", "GET / HTTP/1.1\r\n")) {
             assertOnly("method", ProblemKind.BAD_METHOD, good.copy(method = m))
         }
     }
@@ -67,6 +71,84 @@ class ConfigCheckTest {
         for (d in listOf(proxy("a", 1), proxy("::1", 65535))) assertEquals(none, ConfigCheck.destination(d))
         for (h in listOf("", " ", "http://a", "a b", "user@a", "a\n")) assertOnly("proxy.host", ProblemKind.BAD_PROXY, proxy(h, 1))
         for (p in listOf(0, 65536, -1)) assertOnly("proxy.port", ProblemKind.BAD_PROXY, proxy("a", p))
+    }
+
+    @Test fun presets() {
+        for (p in listOf("webhook", "telegram", "ntfy", "discord", "slack")) {
+            assertEquals(p, none, ConfigCheck.destination(good.copy(preset = p)))
+        }
+        for (p in listOf("", "Slak", "Slack", "slack ")) assertOnly("preset", ProblemKind.BAD_PRESET, good.copy(preset = p))
+    }
+
+    @Test fun textThatMisleadsTheReviewIsRefused() {
+        val hidden = "\u0000\n\r\t\u001b\u007f\u0085\u2028\u2029\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+        for (c in hidden) {
+            val code = c.code.toString(16)
+            val text = "a${c}b"
+            assertOnly("name", ProblemKind.BAD_NAME, good.copy(name = text))
+            assertOnly("url", ProblemKind.BAD_ADDRESS, good.copy(url = "https://example.com/$text"))
+            assertOnly("proxy.host", ProblemKind.BAD_PROXY, good.copy(proxy = Proxy(ProxyType.HTTP, text, 1, null, null)))
+            assertOnly("headers[0].name", ProblemKind.BAD_HEADER_NAME, good.copy(headers = listOf(text to "")))
+            assertEquals(code, listOf(Problem("condition.package", ProblemKind.BAD_PACKAGE)), check(FromApp(text)))
+            assertEquals(
+                code, listOf(Problem("name", ProblemKind.BAD_NAME)), ConfigCheck.rule(rule(app).copy(name = text), setOf("d1")),
+            )
+            val free = good.copy(headers = listOf("X-A" to text), body = Body.Plain(text))
+            assertEquals(code, none, ConfigCheck.destination(free))
+            assertEquals(code, none, check(Condition.Body(TextOp.CONTAINS, text)))
+        }
+    }
+
+    @Test fun namesAndIdsAreNotBlank() {
+        for (name in listOf("", " ", "\u00a0", "\u200b", "\u200c\u200d")) {
+            assertOnly("name", ProblemKind.BAD_NAME, good.copy(name = name))
+            assertEquals(
+                listOf(Problem("name", ProblemKind.BAD_NAME)), ConfigCheck.rule(rule(app).copy(name = name), setOf("d1")),
+            )
+        }
+        assertEquals(none, ConfigCheck.destination(good.copy(name = "می\u200cخواهم \u200d")))
+        assertOnly("id", ProblemKind.BAD_ID, good.copy(id = " "))
+        assertEquals(listOf(Problem("id", ProblemKind.BAD_ID)), ConfigCheck.rule(rule(app).copy(id = ""), setOf("d1")))
+    }
+
+    /** Every pattern here is also broken, so a BAD_REGEX problem would show that it was compiled. */
+    @Test fun limitsAreCheckedBeforeAnyPatternIsCompiled() {
+        val broken = Condition.Body(TextOp.REGEX, "(")
+        val text = Condition.Body(TextOp.CONTAINS, "a")
+        fun rules(count: Int, c: Condition) = List(count) { rule(c).copy(id = "r$it") }
+        fun destinations(count: Int) = List(count) { good.copy(id = "d$it") }
+        fun any(count: Int, c: Condition) = Group(Mode.ANY, List(count) { c })
+        fun kinds(d: List<Destination>, r: List<Rule>) = ConfigCheck.config(Config(d, r)).map { it.where to it.kind }
+
+        assertEquals(emptyList<Any>(), kinds(destinations(50), rules(100, text)))
+        assertEquals(listOf("destinations" to ProblemKind.TOO_MANY_DESTINATIONS), kinds(destinations(51), rules(1, broken)))
+        assertEquals(listOf("rules" to ProblemKind.TOO_MANY_RULES), kinds(destinations(2), rules(100, text) + rule(broken)))
+
+        // The groups count too: 2 * (1 + 249) is the limit.
+        assertEquals(emptyList<Any>(), kinds(destinations(2), rules(2, any(249, text))))
+        assertEquals(
+            listOf("rules" to ProblemKind.TOO_MANY_CONDITIONS),
+            kinds(destinations(2), rules(2, any(249, text)) + rule(broken)),
+        )
+        val fine = Condition.Sender(TextOp.REGEX, "a")
+        assertEquals(emptyList<Any>(), kinds(destinations(2), rules(2, any(25, fine))))
+        assertEquals(
+            listOf("rules" to ProblemKind.TOO_MANY_REGEXES), kinds(destinations(2), rules(2, any(25, fine)) + rule(broken)),
+        )
+
+        val long = Condition.Body(TextOp.REGEX, "(".repeat(1001))
+        assertEquals(none, check(Condition.Body(TextOp.REGEX, "a".repeat(1000))))
+        assertEquals(none, check(Condition.Body(TextOp.CONTAINS, "a".repeat(1001))))
+        assertEquals(
+            listOf("rules[1].condition.items[0].value" to ProblemKind.REGEX_TOO_LONG),
+            kinds(destinations(2), listOf(rule(broken), rule(any(1, long)).copy(id = "r2"))),
+        )
+
+        assertEquals(listOf(Problem("condition", ProblemKind.TOO_MANY_CONDITIONS)), check(any(500, text)))
+        assertEquals(listOf(Problem("condition", ProblemKind.TOO_MANY_REGEXES)), check(any(51, broken)))
+        assertEquals(
+            listOf(Problem("condition.items[1].value", ProblemKind.REGEX_TOO_LONG)), check(Group(Mode.ANY, listOf(broken, long))),
+        )
     }
 
     @Test fun conditions() {

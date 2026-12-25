@@ -10,11 +10,12 @@ data class Config(
 )
 
 /**
- * The JSON form of the configuration, for storage, export and setup links. docs/setup-link.md describes it.
+ * The JSON form of the configuration, for storage and inside setup links. docs/setup-link.md describes it.
  * The format is public, so no name or default value here can ever change.
  *
  * Reading throws only [SetupLinkException]: DAMAGED if the text is not JSON, and INVALID for a missing field, a wrong
- * type or an unknown word. It does not look at the values, so check imported data with [ConfigCheck].
+ * type or an unknown word. It does not look at the values, and it has no version. So import only through
+ * [SetupLink.decode], which checks both.
  */
 object ConfigCodec {
     private const val DEFAULT_BODY = """{"text":"{{text}}"}"""
