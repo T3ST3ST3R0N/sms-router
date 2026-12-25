@@ -207,6 +207,9 @@ class MessageStoreTest {
         )
         assertTrue(log.all { it.sender == m.sender && it.deliveryId == null })
         assertEquals(emptyList<Delivery>(), due())
+        assertEquals(listOf(m), MessageStore(storage.open()).unevaluated())
+        evaluate(m, result(rule("r2", "d1"), Outcome.NOT_MATCHED))
+        assertTrue(store.unevaluated().isEmpty())
         assertFalse(storage.contains(m.body))
     }
 

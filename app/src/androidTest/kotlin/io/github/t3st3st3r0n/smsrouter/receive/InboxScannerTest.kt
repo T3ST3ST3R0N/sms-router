@@ -89,4 +89,19 @@ class InboxScannerTest {
         assertEquals(june, Settings.forwardingSince)
         assertEquals(june, Settings.lastInboxCheck)
     }
+
+    @Test fun farFutureSentDateCannotDisableInboxRecovery() {
+        val now = System.currentTimeMillis()
+        row(now - DAY, now + 20000 * DAY)
+        row(now - DAY)
+        assertEquals(now - DAY, scanner.newestSent())
+        Settings.forwardingSince = 0
+        val config = ConfigStore(storage.open(), Secrets(), scanner::newestSent)
+        config.saveRule(io.github.t3st3st3r0n.smsrouter.core.SampleConfig.sms.copy(enabled = true))
+        assertTrue(Settings.forwardingSince in now until Long.MAX_VALUE)
+        val after = Settings.forwardingSince + 1
+        row(after)
+        scanner.scan(after)
+        assertTrue(store.unevaluated().any { it.receivedAt == after })
+    }
 }

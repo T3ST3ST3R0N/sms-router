@@ -120,4 +120,59 @@ class HttpSenderTest {
             keys.deleteEntry(alias)
         }
     }
+
+    @Test fun cutHandshakeIsNotACertificateProblem() = TinyServer().use { server ->
+        val task = server.serve { it.getInputStream().read() }
+        val result = send(server.url.replace("http:", "https:"))
+        task.verify()
+        assertTrue(result is SendResult.NoAnswer)
+        assertNotEquals(SendResult.NoAnswer(Problem.CERTIFICATE), result)
+    }
+
+    private fun timedRequest(header: String, response: String, drip: Boolean): SendResult = TinyServer().use { server ->
+        val task = server.serve { socket ->
+            val input = socket.getInputStream().bufferedReader()
+            while (!input.readLine().isNullOrEmpty()) Unit
+            val out = socket.getOutputStream()
+            out.write(response.toByteArray())
+            if (drip) {
+                try {
+                    repeat(15) {
+                        Thread.sleep(200)
+                        out.write(65)
+                        out.flush()
+                    }
+                } catch (_: java.io.IOException) {
+                    // The client closed the socket at its deadline.
+                }
+            }
+        }
+        val start = android.os.SystemClock.elapsedRealtime()
+        val result = HttpSender().send(HttpRequest("GET", server.url, listOf("X-Sample" to header), null, false), 1, null)
+        val elapsed = android.os.SystemClock.elapsedRealtime() - start
+        task.verify()
+        assertTrue("took $elapsed ms", elapsed < 2200)
+        result
+    }
+
+    @Test fun totalDeadlineCoversDrippingHeaders() {
+        for (header in listOf("Sample", "سلام")) {
+            val result = timedRequest(header, "HTTP/1.1 200 OK\r\nX-Drip: ", true)
+            assertEquals(SendResult.NoAnswer(Problem.TIMEOUT), result)
+        }
+    }
+
+    @Test fun acceptedStatusSurvivesBrokenBody() {
+        for (header in listOf("Sample", "سلام")) {
+            val result = timedRequest(header, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\ninvalid\r\n", false)
+            assertEquals(200, (result as SendResult.Answered).code)
+        }
+    }
+
+    @Test fun acceptedStatusSurvivesDrippingBody() {
+        for (header in listOf("Sample", "سلام")) {
+            val result = timedRequest(header, "HTTP/1.1 202 OK\r\nContent-Length: 15\r\n\r\n", true)
+            assertEquals(202, (result as SendResult.Answered).code)
+        }
+    }
 }

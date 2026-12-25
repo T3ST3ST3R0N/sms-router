@@ -196,4 +196,72 @@ class PipelineTest {
         assertEquals(1, calls.get())
         assertEquals(2, store.counts().failed)
     }
+
+    @Test fun newSmsReachesOtherDestinationWhileFirstIsStillSending() {
+        val other = d.copy(id = "fast", url = "https://fast.invalid/")
+        config.saveDestination(other)
+        val blocked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val reached = CountDownLatch(1)
+        respond = {
+            if (it.url == d.url) {
+                blocked.countDown()
+                release.await(8, TimeUnit.SECONDS)
+            } else {
+                reached.countDown()
+            }
+            answer(200)
+        }
+        val first = java.util.concurrent.FutureTask { runner.run() }
+        val second = java.util.concurrent.FutureTask { runner.run() }
+        var started = false
+        Thread(first).start()
+        try {
+            assertTrue(blocked.await(3, TimeUnit.SECONDS))
+            config.saveRule(rule.copy(destinationIds = listOf(other.id)))
+            add(2)
+            Thread(second).start()
+            started = true
+            assertTrue(reached.await(3, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            first.get()
+            if (started) second.get()
+        }
+        assertEquals(2, calls.get())
+    }
+
+    @Test fun oneSilentMessageCannotStarveItsNeighbors() {
+        add(2)
+        respond = {
+            if (String(it.body!!).contains("sample 1")) SendResult.NoAnswer(Problem.TIMEOUT) else answer(200)
+        }
+        assertEquals(2, runner.run().waiting)
+        assertEquals(1, calls.get())
+        now += 10000
+        assertEquals(RunSummary(1, 0, 1), runner.run())
+    }
+
+    @Test fun badZoneIsLoggedAndOnlyThatMessageRetries() {
+        runner.evaluate { engine, m -> engine.evaluate(listOf(rule), m) }
+        db.transaction { it.execSQL("UPDATE deliveries SET zone = 'Invalid/Example'") }
+        add(2)
+        assertEquals(RunSummary(1, 0, 1), runner.run())
+        assertEquals(now + 10000, store.nextAt(now))
+        assertEquals("REQUEST", store.log(10).single { it.kind == LogLine.RETRY }.detail)
+    }
+
+    @Test fun retryOnlyErroredRuleAfterRestart() {
+        config.saveRule(rule.copy(stopAfterMatch = false))
+        val broken = rule.copy(id = "broken", stopAfterMatch = false, condition = Condition.Body(TextOp.REGEX, "["))
+        config.saveRule(broken)
+        assertEquals(1, runner.run().sent)
+        assertEquals(1, MessageStore(storage.open()).unevaluated().size)
+        assertEquals(0, runner.run().sent)
+        assertEquals(1, store.log(10).count { it.kind == LogLine.ERROR })
+        config.saveRule(broken.copy(condition = rule.condition))
+        config.saveRule(rule.copy(id = "unrelated"))
+        assertEquals(1, runner.run().sent)
+        assertTrue(store.unevaluated().isEmpty())
+    }
 }
