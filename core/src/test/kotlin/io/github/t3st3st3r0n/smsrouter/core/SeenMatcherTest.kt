@@ -87,12 +87,47 @@ class SeenMatcherTest {
         }
     }
 
-    @Test fun oldestRowTakesTheNearEntryInAnyOrder() {
-        val e = seen(t + 3 * minute, t + 3 * minute, BROADCAST)
-        val old = InboxRow(t, t)
-        val young = InboxRow(t + 4 * minute, t + 4 * minute)
-        assertEquals(listOf(e, null), SeenMatcher.matchInbox(listOf(e), listOf(old, young)))
-        assertEquals(listOf(null, e), SeenMatcher.matchInbox(listOf(e), listOf(young, old)))
+    /** Checks every order of two rows and of the entries. [expected] is in the order of [rows]. */
+    private fun assertInbox(expected: List<Seen?>, entries: List<Seen>, rows: List<InboxRow>) {
+        for (e in listOf(entries, entries.reversed())) {
+            assertEquals(expected, SeenMatcher.matchInbox(e, rows))
+            assertEquals(expected.reversed(), SeenMatcher.matchInbox(e, rows.reversed()))
+        }
+    }
+
+    @Test fun closestRowTakesTheEntryWhenNoSentTimeIsExact() {
+        val a = seen(t, t, BROADCAST)
+        val b = seen(t + 2 * minute, t + 2 * minute, BROADCAST)
+        val rows = listOf(a, b).map { InboxRow(it.sentAt + second, it.receivedAt + second) }
+        assertInbox(listOf(null, b), listOf(b), rows)
+        assertInbox(listOf(a, null), listOf(a), rows)
+    }
+
+    @Test fun shiftedInboxTimesMatchBothBroadcasts() {
+        val a = seen(t, t, BROADCAST)
+        val b = seen(t + 5 * second, t + 5 * second, BROADCAST)
+        // With a shift of 4 seconds, row A is closer to entry B than to its own.
+        for (shift in listOf(-4 * second, second, 4 * second)) {
+            val rows = listOf(a, b).map { InboxRow(it.sentAt + shift, it.receivedAt + shift) }
+            assertEquals(setOf(a, b), SeenMatcher.matchInbox(listOf(a, b), rows).toSet())
+        }
+    }
+
+    @Test fun olderRowThenOlderEntryWinsATie() {
+        val early = t
+        val middle = t + 2 * minute
+        val late = t + 4 * minute
+        val e = seen(middle, middle, BROADCAST)
+        assertInbox(listOf(e, null), listOf(e), listOf(InboxRow(early, early), InboxRow(late, late)))
+        val old = seen(early, early, BROADCAST)
+        val young = seen(late, late, BROADCAST)
+        assertInbox(listOf(old), listOf(old, young), listOf(InboxRow(middle, middle)))
+    }
+
+    @Test(timeout = 10_000) fun hundredsOfIdenticalRowsAreFast() {
+        val entries = List(500) { seen(t, t, BROADCAST) }
+        val rows = List(501) { InboxRow(t + second, t + second) }
+        assertEquals(1, SeenMatcher.matchInbox(entries, rows).count { it == null })
     }
 
     @Test fun sameBroadcastTwiceWithSameSentTimeIsMatched() {

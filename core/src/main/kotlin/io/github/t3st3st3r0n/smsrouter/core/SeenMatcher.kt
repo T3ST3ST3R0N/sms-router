@@ -41,11 +41,11 @@ object SeenMatcher {
      * is new. All of [seen] must have the key of this SMS.
      */
     fun matchBroadcast(seen: List<Seen>, sentAt: Long, receivedAt: Long): Seen? {
-        val free = seen.withIndex().filterNot { it.value.byBroadcast }
+        val free = seen.filterNot { it.byBroadcast }
         // Some phones deliver one broadcast twice, so a claimed entry counts too when the sent time is exact.
-        return free.firstOrNull { isExact(it.value, sentAt) }?.value
+        return free.firstOrNull { isExact(it, sentAt) }
             ?: seen.firstOrNull { isExact(it, sentAt) }
-            ?: nearest(free, sentAt, receivedAt)?.value
+            ?: free.minByOrNull { distance(it, sentAt, receivedAt) }?.takeIf { distance(it, sentAt, receivedAt) <= WINDOW_MS }
     }
 
     /**
@@ -53,28 +53,45 @@ object SeenMatcher {
      * or null if the SMS is new. All of [seen] must have the key of these rows.
      *
      * All rows of one scan with the same key must go in one call. Matched one by one, a row whose broadcast never came
-     * could take the entry of a later row and be lost.
+     * could take the entry of another row and be lost. Here exact sent times are paired first, then the closest times.
+     * If two pairs are equally close, the older row wins, then the older entry, so the order of the lists has no effect.
      */
     fun matchInbox(seen: List<Seen>, rows: List<InboxRow>): List<Seen?> {
-        // The index keeps equal entries apart.
-        val free = seen.withIndex().filterNot { it.value.byInbox }.toMutableList()
+        // Positions, not values, because equal entries are separate messages.
+        val entriesByAge = seen.indices.filterNot { seen[it].byInbox }
+            .sortedWith(compareBy({ seen[it].receivedAt }, { seen[it].sentAt }))
+        val rowsByAge = rows.indices.sortedWith(compareBy({ rows[it].receivedAt }, { rows[it].sentAt }))
         val result = arrayOfNulls<Seen>(rows.size)
-        val oldestFirst = rows.indices.sortedWith(compareBy({ rows[it].receivedAt }, { rows[it].sentAt }))
+        val taken = BooleanArray(seen.size)
 
-        fun pair(row: Int, entry: IndexedValue<Seen>?) {
-            if (entry == null) return
-            free.remove(entry)
-            result[row] = entry.value
+        fun pair(row: Int, entry: Int) {
+            if (result[row] != null || taken[entry]) return
+            result[row] = seen[entry]
+            taken[entry] = true
         }
-        for (i in oldestFirst) pair(i, free.firstOrNull { isExact(it.value, rows[i].sentAt) })
-        for (i in oldestFirst) if (result[i] == null) pair(i, nearest(free, rows[i].sentAt, rows[i].receivedAt))
+
+        for (r in rowsByAge) {
+            entriesByAge.firstOrNull { !taken[it] && isExact(seen[it], rows[r].sentAt) }?.let { pair(r, it) }
+        }
+
+        class Near(val row: Int, val entry: Int, val distance: Long)
+        val near = ArrayList<Near>()
+        for (r in rowsByAge) {
+            if (result[r] != null) continue
+            for (e in entriesByAge) {
+                if (taken[e]) continue
+                val distance = distance(seen[e], rows[r].sentAt, rows[r].receivedAt)
+                if (distance <= WINDOW_MS) near += Near(r, e, distance)
+            }
+        }
+        // The sort is stable, so equal distances stay in order of age.
+        near.sortBy { it.distance }
+        for (n in near) pair(n.row, n.entry)
         return result.asList()
     }
 
-    private fun nearest(free: List<IndexedValue<Seen>>, sentAt: Long, receivedAt: Long): IndexedValue<Seen>? {
-        fun distance(e: Seen) = minOf(apart(e.sentAt, sentAt), apart(e.receivedAt, receivedAt))
-        return free.minByOrNull { distance(it.value) }?.takeIf { distance(it.value) <= WINDOW_MS }
-    }
+    private fun distance(e: Seen, sentAt: Long, receivedAt: Long) =
+        minOf(apart(e.sentAt, sentAt), apart(e.receivedAt, receivedAt))
 
     private fun isExact(e: Seen, sentAt: Long) = sentAt > 0 && e.sentAt == sentAt
 
