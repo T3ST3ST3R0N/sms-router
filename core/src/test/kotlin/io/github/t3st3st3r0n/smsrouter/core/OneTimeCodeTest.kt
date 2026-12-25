@@ -90,6 +90,19 @@ class OneTimeCodeTest {
     @Test fun cardNumberAfterPurchase() = notCode("خرید با رمز پویا از کارت 1234 انجام شد")
     @Test fun phoneNumberAfterWarning() = notCode("Never share your password, call 18001234")
 
+    @Test fun spacedDashNeedsTheNumberAtTheEndOfTheLine() {
+        notCode("Never share your password - 12345678 was credited")
+        notCode("Never share your password- 12345678 was credited")
+        code("Your login code - 482913")
+        code("Your login code - 482913.\nDo not share it")
+        code("Your login code-482913 is valid for 5 minutes")
+    }
+
+    @Test fun verificationAloneIsNotAKeyword() {
+        notCode("Payment pending verification: 48291357")
+        code("Verification code: 482913")
+    }
+
     @Test fun creditedAccountOnTheNextLine() {
         notCode("Never share your password\n12345678 was credited")
     }

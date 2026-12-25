@@ -13,7 +13,7 @@ object OneTimeCode {
 
     /** Clear enough alone. A bare "code" is not: it can be a booking code or a transaction code. */
     private const val KEYWORD =
-        "(?:$KIND code|your code|otp|password|verification|رمز(?: $PERSIAN_KIND)*(?: شما)?|کد(?: $PERSIAN_KIND)+(?: شما)?|کد شما)"
+        "(?:$KIND code|your code|otp|password|رمز(?: $PERSIAN_KIND)*(?: شما)?|کد(?: $PERSIAN_KIND)+(?: شما)?|کد شما)"
 
     /** A bare "code" counts only at the start of a sentence and with a colon or "is", as in "Code: 482913". */
     private const val BARE_CODE = "(?:^|[.!?؟\\n]) *(?:code|کد)(?= is| ?:)"
@@ -34,7 +34,7 @@ object OneTimeCode {
         val s = normalize(body)
         return KEYWORD_FIRST.findAll(s).any {
             val number = it.groups[2]!!.range
-            isCodeNumber(s, number) && ('\n' !in it.groupValues[1] || endsLine(s, number))
+            isCodeNumber(s, number) && (!isLooseLink(it.groupValues[1]) || endsLine(s, number))
         } || NUMBER_FIRST.findAll(s).any { isCodeNumber(s, it.groups[1]!!.range) }
     }
 
@@ -55,6 +55,9 @@ object OneTimeCode {
         }
         return out.toString()
     }
+
+    /** A line break or a spaced dash may start a new sentence, so the number after it can be about something else. */
+    private fun isLooseLink(gap: String) = '\n' in gap || ('-' in gap && ' ' in gap)
 
     private fun isCodeNumber(s: String, number: IntRange) = isStandalone(s, number) && !isAmount(s, number)
 
