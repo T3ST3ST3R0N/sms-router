@@ -7,7 +7,11 @@ class JsonException(message: String, val position: Int) : Exception("$message at
  * A small strict JSON codec.
  *
  * Objects are [LinkedHashMap] with keys in their original order, arrays are [List], integers are [Long]
- * and other numbers are [Double]. An integer too large for a [Long] becomes the nearest [Double].
+ * and other numbers are [Double]. An integer too large for a [Long] becomes the nearest [Double], and `-0`
+ * becomes 0.
+ *
+ * An object that repeats a key is refused: programs disagree on which value counts, so a text could show one thing
+ * to one program and mean another here.
  */
 object Json {
     private const val MAX_DEPTH = 32
@@ -110,6 +114,7 @@ object Json {
                 skipSpace()
                 if (peek() != '"') fail("Expected a key")
                 val key = string()
+                if (key in map) fail("Repeated key")
                 skipSpace()
                 if (!take(':')) fail("Expected a colon")
                 map[key] = value(depth + 1)

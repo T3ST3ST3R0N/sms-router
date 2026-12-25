@@ -69,4 +69,12 @@ class JsonTest {
         assertFalse(e.message!!.contains("hidden"))
         assertThrows(IllegalArgumentException::class.java) { Json.write(mapOf(1 to "a")) }
     }
+
+    @Test fun refusesRepeatedKeys() {
+        val bad = listOf("""{"a":1,"a":1}""", """{"a":1,"b":2,"\u0061":3}""", """[{"b":{"a":null,"a":1}}]""")
+        for (s in bad) assertThrows("accepted: $s", JsonException::class.java) { Json.parse(s) }
+        assertEquals("""{"a":{"a":1},"A":2}""", Json.write(Json.parse("""{"a":{"a":1},"A":2}""")))
+    }
+
+    @Test fun minusZeroBecomesZero() = assertEquals("0", Json.write(Json.parse("-0")))
 }
