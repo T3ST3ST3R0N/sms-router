@@ -18,7 +18,7 @@ object Settings {
 
     /**
      * When a rule was turned on for the first time. Older messages are never forwarded. Set it with [startForwarding],
-     * and call [correctTimes] before using it.
+     * and call [MessageStore.correctTimes] before using it.
      */
     var forwardingSince: Long
         get() = prefs.getLong("forwardingSince", 0)
@@ -63,29 +63,37 @@ object Settings {
         get() = prefs.getInt("replacedCopies", 0)
         set(v) = save("replacedCopies", v)
 
-    /** Call this before a rule is turned on. Only the first time counts. */
+    /**
+     * Call this before a rule is turned on. Only the first time counts. [newestSms] is explained at [isBehind], and
+     * null if there is none.
+     */
     fun startForwarding(now: Long, newestSms: Long?) {
         if (forwardingSince == 0L) {
-            // With a reset clock, wait for correctTimes: a date long ago would forward the whole inbox later.
-            forwardingSince = if (canBeRight(now)) now else Long.MAX_VALUE
+            // With a clock that is behind, wait for correctTimes: this date would forward older messages later.
+            forwardingSince = if (isBehind(now, newestSms)) Long.MAX_VALUE else now
         } else {
             correctTimes(now, newestSms)
         }
     }
 
     /**
-     * Repairs times that were saved while the clock was ahead. Call this before each inbox check, or the check would
-     * find nothing until that date. Does nothing before the first rule, or while the clock is reset to an old date.
+     * Repairs times that were saved while the clock was ahead. Use [MessageStore.correctTimes], which knows
+     * [newestSms]. Does nothing before the first rule, or if the clock may be behind instead. Without any SMS nobody
+     * can tell, so this waits for one: missing an old message is better than forwarding those from before the setup.
      */
     fun correctTimes(now: Long, newestSms: Long?) {
-        if (forwardingSince == 0L || !canBeRight(now)) return
+        if (forwardingSince == 0L || newestSms == null || isBehind(now, newestSms)) return
         if (forwardingSince > now) forwardingSince = now
         // The real time of that check is unknown. Messages of the last 30 days are safe to check twice, see prune.
         if (lastInboxCheck > now) lastInboxCheck = now - TimeUnit.DAYS.toMillis(30)
     }
 
-    /** False for the dates that phones show after a flat battery, such as 1970: this app is newer. */
-    internal fun canBeRight(now: Long) = now >= DECEMBER_2026
+    /**
+     * True if the clock shows a date before this app existed, such as 1970 after a flat battery, or if [newestSms] was
+     * sent more than a day later than [now]. The mobile network sets that time, not the phone.
+     */
+    internal fun isBehind(now: Long, newestSms: Long?) =
+        now < DECEMBER_2026 || newestSms != null && newestSms > now + TimeUnit.DAYS.toMillis(1)
 
     private const val DECEMBER_2026 = 1_796_083_200_000
 

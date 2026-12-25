@@ -143,7 +143,11 @@ class MessageStore(private val db: Db) {
         if (m.source == Source.SMS) setLatest(t, RECEIVED, m.receivedAt)
     }
 
-    fun correctTimes(now: Long) = Settings.correctTimes(now, null)
+    /**
+     * Call this before each inbox check, or a check would find nothing if the clock was ahead when the first rule was
+     * turned on. See [Settings.correctTimes].
+     */
+    fun correctTimes(now: Long) = Settings.correctTimes(now, db.read { newestSms(it) })
 
     /** Messages that no rule has looked at yet, oldest first. */
     fun unevaluated(): List<Message> = db.read { d ->
@@ -290,7 +294,7 @@ class MessageStore(private val db: Db) {
         val monthAgo = now - TimeUnit.DAYS.toMillis(30)
         val seenBefore = minOf(monthAgo, Settings.lastInboxCheck - TimeUnit.DAYS.toMillis(7))
         db.transaction { t ->
-            if (Settings.canBeRight(now)) {
+            if (!Settings.isBehind(now, newestSms(t))) {
                 t.change("UPDATE deliveries SET sent_at = ? WHERE state = 'SENT' AND sent_at > ?", now, now)
                 t.change("UPDATE deliveries SET waiting_since = ? WHERE state = 'WAITING' AND waiting_since > ?", now, now)
             }
@@ -350,6 +354,16 @@ class MessageStore(private val db: Db) {
         private const val MESSAGE_COLUMNS = 11
         private const val MESSAGE =
             "m.id, m.source, m.sender, m.contact, m.body, m.sim_slot, m.sim_label, m.sent_at, m.received_at, m.app, m.title"
+
+        /**
+         * When the newest known SMS was sent, by the clock of the mobile network, or null. A sent time more than a day
+         * after the SMS arrived does not count, so one absurd time cannot stop the repair of the saved times. That also
+         * skips SMS that arrived while the phone's clock was behind, but earlier ones still count.
+         */
+        fun newestSms(t: SQLiteDatabase): Long? = t.queryAll(
+            "SELECT MAX(sent_at) FROM seen WHERE source = 'SMS' AND sent_at > 0 AND sent_at <= received_at + ?",
+            TimeUnit.DAYS.toMillis(1),
+        ) { if (it.isNull(0)) null else it.getLong(0) }.single()
 
         /** For a destination that was deleted. Its failed deliveries stay visible. */
         fun deleteWaiting(t: SQLiteDatabase, destinationId: String) {
