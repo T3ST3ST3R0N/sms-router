@@ -126,9 +126,11 @@ object OneTimeCode { fun looksLikeCode(body: String): Boolean }
 object RetryPolicy { fun delayMs(failedAttempts: Int, serverAskedMs: Long? = null): Long }
 enum class Origin { BROADCAST, INBOX }
 data class Seen(val key: String, val sentAt: Long, val receivedAt: Long, val byBroadcast: Boolean, val byInbox: Boolean)
+data class InboxRow(val sentAt: Long, val receivedAt: Long)
 object SeenMatcher {
   fun key(sender: String, body: String): String           // SHA-256 of normalized sender and exact body
-  fun match(seen: List<Seen>, sentAt: Long, receivedAt: Long, origin: Origin): Seen?  // seen has the same key
+  fun matchBroadcast(seen: List<Seen>, sentAt: Long, receivedAt: Long): Seen?   // seen has the same key
+  fun matchInbox(seen: List<Seen>, rows: List<InboxRow>): List<Seen?>            // all rows of one scan with that key
 }
 ```
 
@@ -140,7 +142,7 @@ object SeenMatcher {
   - `twoIdenticalSmsInInboxPairWithTwoEntries`: one entry already `byInbox`, one not; the second row takes the free entry, a third returns null
   - `sameBroadcastTwiceWithSameSentTimeIsMatched`: exact `sentAt` counts as a repeat even when `byBroadcast` is already set
   - `keyIgnoresNumberFormat` (last 8 digits), `keyKeepsTrailingSpaces`
-- [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement: prefer an exact `sentAt`, then the nearest free entry within 5 minutes, comparing the smaller of the sent and received differences. **Step 4:** Run. Expected: PASS. Commit `feat: retry timing and duplicate matching`.
+- [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement: prefer an exact `sentAt`, then the nearest free entry within 5 minutes, comparing the smaller of the sent and received differences. Inbox rows of one scan are matched together: exact pairs first for all rows, then the closest pairs first, so no row takes an entry that belongs to another. **Step 4:** Run. Expected: PASS. Commit `feat: retry timing and duplicate matching`.
 
 ### Task 4: Destinations, templates, presets and answers
 
@@ -231,7 +233,8 @@ data class Delivery(val id: Long, val message: Message, val ruleId: String, val 
   val state: State, val attempts: Int, val nextAt: Long, val createdAt: Long, val lastResult: String?)
 enum class State { WAITING, SENT, FAILED }
 class MessageStore(db: Db) {
-  fun accept(m: Message, origin: Origin): Boolean      // one transaction; false when already seen
+  fun acceptBroadcast(m: Message): Boolean             // one transaction; false when already seen
+  fun acceptInbox(rows: List<Message>): Int            // whole scan in one transaction; how many were new; claims one database row per match
   fun unevaluated(): List<Message>
   fun finishEvaluation(messageId: String, results: List<RuleResult>)  // adds deliveries and log lines
   fun due(now: Long): List<Delivery>; fun nextAt(): Long?; fun counts(): Counts
@@ -243,7 +246,7 @@ object Settings { /* SharedPreferences: forwardingSince, lastInboxCheck, keepAli
 ```
 
 - [ ] **Step 1: Write the failing tests**
-  - `acceptedMessageSurvivesReopen`; `sameMessageFromInboxIsRefused`; `parallelAcceptStoresOne` (8 threads)
+  - `acceptedMessageSurvivesReopen`; `sameMessageFromInboxIsRefused`; `parallelAcceptStoresOne` (8 threads); `twoEqualEntriesAreClaimedSeparately`
   - `unmatchedBodyIsErased`: after evaluation with no match, the body text is nowhere in the database file, but the key remains
   - `deliveriesPerDestination`: 2 rules with 2 destinations give 4 deliveries; the same rule and destination never twice
   - `addressAndTokenAreNotReadableInDatabaseFile`
@@ -260,7 +263,7 @@ object Settings { /* SharedPreferences: forwardingSince, lastInboxCheck, keepAli
 - Test: `androidTest/.../receive/InboxScannerTest.kt`, `SmsReceiverTest.kt`; create `scripts/e2e.sh`, `scripts/fake_server.py`, `app/src/debug/kotlin/P/DebugReceiver.kt`
 
 **Interfaces:**
-- Consumes: `MessageStore.accept`, `Settings`.
+- Consumes: `MessageStore.acceptBroadcast`, `MessageStore.acceptInbox`, `Settings`.
 - Produces: `class InboxScanner(resolver, store, settings) { fun scan(now: Long): Int }`; `object InboxJobs { fun scheduleAll(c: Context) }`; `object Pipeline { fun kick(c: Context, waitMs: Long = 0) }`, a stub here that Task 8 fills.
 
 - [ ] **Step 1: Write the failing tests**
@@ -336,6 +339,7 @@ object Alerts { fun update(c: Context, s: HealthState) }
 - [ ] **Step 1: Write the failing tests**
   - `stuckAfter30Minutes`: 29 minutes no, 31 yes; `certificateProblemMentionsClock`
   - `alertIsShownOnceAndRemovedWhenSolved`; `revokedPermissionIsReported`; `noSmsOnlyWhenEnabled`
+  - `reminderOnlyWhenNotExempt`: battery limits on and the app not opened for 5 days no, 6 days yes; never when battery is unrestricted
   - `alertNeverContainsBodyOrFullAddress`; `heartbeatSendsCountsOnly`: `{"app":"sms-router","version":..,"waiting":..,"failed":..,"lastReceivedAt":..}`, and nothing is sent when it is off
 - [ ] **Step 2:** Push. Expected: FAIL. **Step 3:** Implement. Health is checked after every pipeline run and by the hourly job, and `SendJob` also wakes at the 30 minute mark of the oldest waiting message. **Step 4:** Push. Expected: PASS. Commit `feat: problem alerts and heartbeat`.
 
