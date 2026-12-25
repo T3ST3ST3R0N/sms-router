@@ -19,7 +19,10 @@ diagnose() {
     adb shell content query --uri content://sms/inbox --projection _id:date:date_sent
 }
 trap diagnose ERR
-show_state
+check_launched() {
+    adb shell dumpsys package "$app" | grep -E 'User 0:.*stopped=false notLaunched=false'
+    adb shell cmd jobscheduler get-job-state "$app" 2
+}
 adb shell am broadcast --include-stopped-packages -n "$app/.DebugReceiver"
 check_sms() {
     adb emu sms send 15550100 "$1"
@@ -39,11 +42,13 @@ grep -Fxq SampleInbox "$out"
 check_sms SampleOne
 adb shell am kill "$app"
 check_sms SampleTwo
-show_state
+check_launched
+# Android saves first-launch state asynchronously. Rebooting immediately after a fresh
+# install can restore stopped=true, which suppresses both boot and SMS broadcasts.
+sleep 15
 adb reboot
 adb wait-for-device
 until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
 adb shell input keyevent 82
+check_launched
 check_sms SampleThree
-show_state
-adb shell cmd jobscheduler get-job-state "$app" 2
