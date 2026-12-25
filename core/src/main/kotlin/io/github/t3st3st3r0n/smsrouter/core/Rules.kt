@@ -52,7 +52,7 @@ data class Rule(
 }
 
 /** The result of one condition. [error] says why it could not be checked, and never quotes the message. */
-data class Trace(val condition: Condition, val matched: Boolean, val error: String?)
+data class Trace(val condition: Condition, val matched: Boolean, val error: String?, val refused: Boolean = false)
 
 /**
  * [trace] lists the conditions that were checked, each group after its items, so the rule's own condition is last.
@@ -95,7 +95,7 @@ class RuleEngine(val zone: ZoneId, val regex: SafeRegex) {
             try {
                 Trace(c, matches(c, m), null)
             } catch (e: RegexTimeout) {
-                Trace(c, false, e.message)
+                Trace(c, false, e.message, e.refused)
             } catch (e: PatternSyntaxException) {
                 Trace(c, false, "Bad regex")
             } catch (e: IllegalStateException) {

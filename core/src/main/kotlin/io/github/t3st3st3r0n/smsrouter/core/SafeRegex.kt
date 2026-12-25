@@ -8,7 +8,8 @@ import java.util.concurrent.TimeoutException
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
-class RegexTimeout : Exception("Regex took too long")
+/** [refused] means no match ran because another message triggered the cooldown. */
+class RegexTimeout(val refused: Boolean = false) : Exception("Regex took too long")
 
 /**
  * Runs regular expressions with a time limit.
@@ -33,7 +34,7 @@ class SafeRegex(val timeoutMs: Long = 500, private val nanoTime: () -> Long = Sy
     fun find(pattern: String, text: String): Boolean {
         val since = slow[pattern]
         if (since != null) {
-            if (nanoTime() - since < REFUSED_NANOS) throw RegexTimeout()
+            if (nanoTime() - since < REFUSED_NANOS) throw RegexTimeout(refused = true)
             slow.remove(pattern, since)
         }
         return limited(pattern) { Pattern.compile(pattern).matcher(text).find() }

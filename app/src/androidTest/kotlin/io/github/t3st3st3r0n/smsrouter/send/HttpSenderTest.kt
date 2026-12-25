@@ -121,6 +121,13 @@ class HttpSenderTest {
         }
     }
 
+    @Test fun handshakeNeedsCertificateEvidence() {
+        val cut = SSLHandshakeException("cut").apply { initCause(java.io.EOFException()) }
+        assertEquals(Problem.OTHER, problem(cut, false))
+        val early = SSLHandshakeException("early").apply { initCause(java.security.cert.CertificateNotYetValidException()) }
+        assertEquals(Problem.CERTIFICATE, problem(early, false))
+    }
+
     @Test fun cutHandshakeIsNotACertificateProblem() = TinyServer().use { server ->
         val task = server.serve { it.getInputStream().read() }
         val result = send(server.url.replace("http:", "https:"))

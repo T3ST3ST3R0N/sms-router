@@ -33,10 +33,10 @@ class SafeRegexTest {
     @Test fun refusesASlowPatternForTenMinutes() {
         var now = 0L
         val regex = SafeRegex(100) { now }
-        assertThrows(RegexTimeout::class.java) { regex.find(slow, slowText) }
+        assertFalse(assertThrows(RegexTimeout::class.java) { regex.find(slow, slowText) }.refused)
 
         // "aa" matches quickly, so these throw only because the pattern is refused.
-        assertThrows(RegexTimeout::class.java) { regex.find(slow, "aa") }
+        assertTrue(assertThrows(RegexTimeout::class.java) { regex.find(slow, "aa") }.refused)
         now = TimeUnit.MINUTES.toNanos(10) - 1
         assertThrows(RegexTimeout::class.java) { regex.find(slow, "aa") }
         assertTrue("other patterns still work", regex.find("a+", "a"))

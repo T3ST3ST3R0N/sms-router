@@ -46,16 +46,7 @@ class HttpSender {
                 url = next
             }
         } catch (e: Exception) {
-            val kind = when {
-                generateSequence<Throwable>(e) { it.cause }.take(12).any {
-                    it is SSLHandshakeException || it is SSLPeerUnverifiedException || it is CertificateException
-                } -> Problem.CERTIFICATE
-                e is SocketTimeoutException -> Problem.TIMEOUT
-                proxy != null -> Problem.PROXY
-                e is UnknownHostException -> Problem.DNS
-                e is ConnectException -> Problem.REFUSED
-                else -> Problem.OTHER
-            }
+            val kind = problem(e, proxy != null)
             return SendResult.NoAnswer(kind)
         }
         return SendResult.NoAnswer(Problem.OTHER)
@@ -109,4 +100,15 @@ internal fun InputStream.copyLimited(out: ByteArrayOutputStream, count: Int) {
         out.write(buffer, 0, read)
         left -= read
     }
+}
+
+internal fun problem(e: Exception, viaProxy: Boolean): Problem = when {
+    generateSequence<Throwable>(e) { it.cause }.take(12).any {
+        it is SSLHandshakeException || it is SSLPeerUnverifiedException || it is CertificateException
+    } -> Problem.CERTIFICATE
+    e is SocketTimeoutException -> Problem.TIMEOUT
+    viaProxy -> Problem.PROXY
+    e is UnknownHostException -> Problem.DNS
+    e is ConnectException -> Problem.REFUSED
+    else -> Problem.OTHER
 }

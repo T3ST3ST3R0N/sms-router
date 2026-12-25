@@ -251,6 +251,21 @@ class PipelineTest {
         assertEquals("REQUEST", store.log(10).single { it.kind == LogLine.RETRY }.detail)
     }
 
+    @Test fun refusedRegexGetsATurnBeforeTheMessageThatTimedOut() {
+        add(2)
+        runner.evaluate { _, message ->
+            val trace = Trace(rule.condition, false, "Regex took too long", refused = message.body == "sample 2")
+            listOf(RuleResult(rule, Outcome.ERROR, listOf(trace)))
+        }
+        val order = mutableListOf<String>()
+        runner.evaluate { engine, message ->
+            order += message.body
+            engine.evaluate(listOf(rule), message)
+        }
+        assertEquals(listOf("sample 2", "sample 1"), order)
+        assertEquals(2, runner.run().sent)
+    }
+
     @Test fun retryOnlyErroredRuleAfterRestart() {
         config.saveRule(rule.copy(stopAfterMatch = false))
         val broken = rule.copy(id = "broken", stopAfterMatch = false, condition = Condition.Body(TextOp.REGEX, "["))

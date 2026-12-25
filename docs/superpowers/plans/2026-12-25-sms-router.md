@@ -325,7 +325,8 @@ data class RunSummary(val sent: Int, val failed: Int, val waiting: Int)
 
 **Files:**
 - Create in `app/.../health/`: `Health.kt`, `Alerts.kt`, `HeartbeatJob.kt`
-- Test: `androidTest/.../health/HealthTest.kt`
+- Modify: `app/.../receive/InboxJobs.kt`
+- Test: `androidTest/.../health/HealthTest.kt`, `androidTest/.../receive/InboxJobTest.kt`
 
 **Interfaces:**
 
@@ -337,11 +338,12 @@ object Alerts { fun update(c: Context, s: HealthState) }
 ```
 
 - [ ] **Step 1: Write the failing tests**
+  - `hourlyJobPrunesOnlyExpiredSentMessages`: run the hourly job offline with a custom retention period. Check that expired sent texts are erased and recent sent, waiting, failed and unevaluated texts survive, including messages awaiting a rule recheck. A failed scan must not prevent cleanup, and a cleanup failure must not block sending.
   - `stuckAfter30Minutes`: 29 minutes no, 31 yes; `certificateProblemMentionsClock`
   - `alertIsShownOnceAndRemovedWhenSolved`; `revokedPermissionIsReported`; `noSmsOnlyWhenEnabled`
   - `reminderOnlyWhenNotExempt`: battery limits on and the app not opened for 5 days no, 6 days yes; never when battery is unrestricted
   - `alertNeverContainsBodyOrFullAddress`; `heartbeatSendsCountsOnly`: `{"app":"sms-router","version":..,"waiting":..,"failed":..,"lastReceivedAt":..}`, and nothing is sent when it is off
-- [ ] **Step 2:** Push. Expected: FAIL. **Step 3:** Implement. Health is checked after every pipeline run and by the hourly job, and `SendJob` also wakes at the 30 minute mark of the oldest waiting message. **Step 4:** Push. Expected: PASS. Commit `feat: problem alerts and heartbeat`.
+- [ ] **Step 2:** Push. Expected: FAIL. **Step 3:** Implement. Call `MessageStore.prune(now, Settings.keepSentDays)` from the hourly inbox job even when inbox permission is missing. Keep cleanup independent of sending and report any failure. Health is checked after every pipeline run and by the hourly job, and `SendJob` also wakes at the 30 minute mark of the oldest waiting message. **Step 4:** Push. Expected: PASS. Commit `feat: problem alerts and heartbeat`.
 
 ### Task 11: Notifications as a source
 
