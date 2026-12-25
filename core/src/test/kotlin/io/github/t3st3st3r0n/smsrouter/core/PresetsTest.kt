@@ -44,6 +44,31 @@ class PresetsTest {
         assertEquals(mapOf("content" to "@everyone <@1>", "allowed_mentions" to mapOf("parse" to emptyList<Any>())), json(r))
     }
 
+    @Test fun discordReportsUnsavedMessages() {
+        val hook = "https://discord.example.com/fake"
+        val expected = mapOf(
+            hook to "$hook?wait=true",
+            "$hook?" to "$hook?wait=true",
+            "$hook?thread_id=1" to "$hook?thread_id=1&wait=true",
+            "$hook?wait=false" to "$hook?wait=true",
+            "$hook?wait=false&thread_id=1&wait" to "$hook?thread_id=1&wait=true",
+            "$hook?await=1" to "$hook?await=1&wait=true",
+            "$hook#fragment" to "$hook?wait=true#fragment",
+            "$hook?thread_id=1#a?wait=false" to "$hook?thread_id=1&wait=true#a?wait=false",
+        )
+        assertEquals(expected, expected.mapValues { build(Presets.discord(it.key), "hi").url })
+    }
+
+    @Test fun webhookTrimsPastedValues() = assertEquals(webhook, Presets.webhook(" https://example.com/hook\r\n"))
+
+    @Test fun telegramTrimsPastedValues() = assertEquals(telegram, Presets.telegram(" 0000:fake-token\n", "\t@example "))
+
+    @Test fun ntfyTrimsPastedValues() = assertEquals(ntfy, Presets.ntfy(" https://ntfy.example.com/ \n", " fake-topic\n"))
+
+    @Test fun discordTrimsPastedValues() = assertEquals(discord, Presets.discord(" https://discord.example.com/fake\n"))
+
+    @Test fun slackTrimsPastedValues() = assertEquals(slack, Presets.slack(" https://slack.example.com/fake\n"))
+
     @Test fun slackEscapesControlCharactersOnce() {
         val r = build(slack, "<!channel> &amp;", "{{sender}}: {{body}}")
         assertEquals(mapOf("text" to "A&amp;B: &lt;!channel&gt; &amp;amp;"), json(r))
