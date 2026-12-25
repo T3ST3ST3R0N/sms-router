@@ -15,6 +15,10 @@ kotlin {
         // Refuse newer JDK calls (such as List.removeFirst) that old Android versions lack.
         freeCompilerArgs.add("-Xjdk-release=17")
     }
+    // The app runs these tests too, on Android.
+    sourceSets.test {
+        kotlin.srcDir("src/sharedTest/kotlin")
+    }
 }
 
 dependencies {

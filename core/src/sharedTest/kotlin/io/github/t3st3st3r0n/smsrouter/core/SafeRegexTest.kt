@@ -13,7 +13,9 @@ import org.junit.Test
 class SafeRegexTest {
     // The back-reference turns off a JDK shortcut that makes plain (a+)+$ fast.
     private val slow = "(a+)+\\1$"
-    private val slowText = "a".repeat(40) + "!"
+
+    // Long enough for the time limit, but short enough that the stuck threads end and do not slow down other tests.
+    private val slowText = "a".repeat(30) + "!"
 
     @Test fun findsAnywhereInTheText() {
         assertTrue(SafeRegex().find("b+", "abbc"))

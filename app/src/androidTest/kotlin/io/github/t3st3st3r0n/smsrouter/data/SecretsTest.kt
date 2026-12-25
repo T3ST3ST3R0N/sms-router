@@ -1,0 +1,122 @@
+package io.github.t3st3st3r0n.smsrouter.data
+
+import android.security.keystore.KeyInfo
+import io.github.t3st3st3r0n.smsrouter.data.TestStorage.Companion.androidKeys
+import io.github.t3st3st3r0n.smsrouter.data.TestStorage.Companion.deleteKeys
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.Key
+import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.KeyStoreSpi
+import java.security.UnrecoverableKeyException
+import java.security.cert.Certificate
+import java.util.Collections
+import java.util.Date
+import java.util.Enumeration
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+
+class SecretsTest {
+    private val text = "fake-secret سلام"
+
+    @Before @After fun clear() = deleteKeys()
+
+    @Test fun opensWhatWasSealed() {
+        for (s in listOf("", text, "x".repeat(100_000))) assertEquals(s, Secrets().open(Secrets().seal(s)))
+        assertEquals("one key is enough", 1, androidKeys().size())
+    }
+
+    @Test fun sealedBytesHideTheTextAndDifferEachTime() {
+        val a = Secrets().seal(text)
+        assertFalse(a.contentEquals(Secrets().seal(text)))
+        assertFalse("fake-secret" in a.toString(Charsets.ISO_8859_1))
+    }
+
+    @Test fun damagedBytesGiveNull() {
+        val sealed = Secrets().seal(text)
+        for (i in sealed.indices) {
+            val damaged = sealed.copyOf().also { it[i] = (it[i] + 1).toByte() }
+            assertNull("byte $i", Secrets().open(damaged))
+        }
+        for (size in listOf(0, 1, 9, 21, 30, sealed.size - 1)) assertNull("size $size", Secrets().open(sealed.copyOf(size)))
+    }
+
+    @Test fun lostKeyGivesNullAndANewKeyIsMade() {
+        val old = Secrets().seal(text)
+        deleteKeys()
+        assertNull(Secrets().open(old))
+        val new = Secrets().seal(text)
+        assertNull("the new key is another one", Secrets().open(old))
+        assertEquals(text, Secrets().open(new))
+    }
+
+    @Test fun keyThatFailsToLoadIsKeptAndWorksLater() {
+        val old = Secrets().seal(text)
+        val broken = Secrets { FakeKeyStore(FailingKeys(androidKeys().aliases().toList())) }
+        assertNull(broken.open(old))
+        val new = broken.seal(text)
+        assertEquals(text, Secrets().open(old))
+        assertEquals(text, Secrets().open(new))
+    }
+
+    @Test fun keyThatOnlySeemsToBeGoneIsKept() {
+        val old = Secrets().seal(text)
+        Secrets { FakeKeyStore(FailingKeys(emptyList())) }.seal(text)
+        assertEquals(text, Secrets().open(old))
+    }
+
+    @Test fun failedSealThrowsWithoutTheText() {
+        val old = Secrets().seal(text)
+        val broken = Secrets { throw KeyStoreException("Invented failure") }
+        val e = assertThrows(SecretsException::class.java) { broken.seal(text) }
+        assertFalse("fake-secret" in e.stackTraceToString())
+        assertNull(broken.open(old))
+        assertEquals(text, Secrets().open(old))
+    }
+
+    @Test fun keyNeedsNoUserAuthentication() {
+        Secrets().seal(text)
+        val key = androidKeys().let { it.getKey(it.aliases().nextElement(), null) } as SecretKey
+        val info = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java)
+        assertFalse((info as KeyInfo).isUserAuthenticationRequired)
+    }
+}
+
+private class FakeKeyStore(spi: KeyStoreSpi) : KeyStore(spi, null, "fake") {
+    init {
+        load(null, null)
+    }
+}
+
+/** A key store that lists [names] but cannot load any of them. */
+private class FailingKeys(private val names: List<String>) : KeyStoreSpi() {
+    override fun engineGetKey(alias: String, password: CharArray?): Key? =
+        if (alias in names) throw UnrecoverableKeyException("Invented failure") else null
+
+    override fun engineAliases(): Enumeration<String> = Collections.enumeration(names)
+    override fun engineContainsAlias(alias: String) = alias in names
+    override fun engineSize() = names.size
+    override fun engineIsKeyEntry(alias: String) = alias in names
+    override fun engineIsCertificateEntry(alias: String) = false
+    override fun engineGetCertificateChain(alias: String): Array<Certificate>? = null
+    override fun engineGetCertificate(alias: String): Certificate? = null
+    override fun engineGetCertificateAlias(cert: Certificate): String? = null
+    override fun engineGetCreationDate(alias: String): Date? = null
+    override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+    override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
+    override fun engineDeleteEntry(alias: String): Unit = throw KeyStoreException("Read only")
+    override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<Certificate>?): Unit =
+        throw KeyStoreException("Read only")
+    override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<Certificate>?): Unit =
+        throw KeyStoreException("Read only")
+    override fun engineSetCertificateEntry(alias: String, cert: Certificate): Unit =
+        throw KeyStoreException("Read only")
+}
