@@ -1,0 +1,165 @@
+package io.github.t3st3st3r0n.smsrouter.send
+
+import io.github.t3st3st3r0n.smsrouter.core.*
+import io.github.t3st3st3r0n.smsrouter.data.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class PipelineTest {
+    @get:org.junit.Rule val storage = TestStorage()
+    private val db by lazy { storage.open() }
+    private val store by lazy { MessageStore(db) }
+    private val config by lazy { ConfigStore(db, Secrets()) }
+    private var now = System.currentTimeMillis()
+    private val d = SampleConfig.open.copy(url = "https://example.invalid/", preset = "webhook")
+    private val rule = SampleConfig.sms.copy(enabled = true, condition = Condition.Body(TextOp.CONTAINS, "sample"),
+        destinationIds = listOf(d.id))
+    private val calls = AtomicInteger()
+    private fun answer(code: Int) = SendResult.Answered(code, null, "")
+    private var respond: (HttpRequest) -> SendResult = { answer(200) }
+    private var online = true
+    private val runner by lazy {
+        Runner(store, config, { now }, { online }) { request, _, _ ->
+            calls.incrementAndGet()
+            respond(request)
+        }
+    }
+
+    @Before fun setup() {
+        config.replaceAll(Config(listOf(d), listOf(rule)))
+        add(1)
+    }
+
+    private fun add(number: Int) {
+        store.acceptBroadcast(TestStorage.sms("sample $number", now + number))
+    }
+
+    @Test fun retriesUntilAccepted() {
+        respond = { answer(500) }
+        for (i in 1..2) {
+            assertEquals(1, runner.run().waiting)
+            now += RetryPolicy.delayMs(i)
+            assertEquals(i, store.due(now).single().attempts)
+        }
+        respond = { answer(200) }
+        assertEquals(RunSummary(1, 0, 0), runner.run())
+        assertEquals(3, calls.get())
+    }
+
+    @Test fun status400IsFinal() {
+        respond = { answer(400) }
+        assertEquals(RunSummary(0, 1, 0), runner.run())
+        assertEquals(LogLine.FAILED, store.log(1).single().kind)
+    }
+
+    @Test fun noAnswerPostponesWholeDestination() {
+        for (i in 2..50) add(i)
+        respond = { SendResult.NoAnswer(Problem.CERTIFICATE) }
+        assertEquals(50, runner.run().waiting)
+        assertEquals(1, calls.get())
+        assertTrue(store.due(now).isEmpty())
+        assertEquals("CERTIFICATE", store.due(now + 10000).first().lastResult)
+    }
+
+    @Test fun serverErrorOnOneMessageDoesNotStopTheNext() {
+        add(2)
+        respond = { if (calls.get() == 1) SendResult.Answered(500, "99999", "") else answer(200) }
+        assertEquals(RunSummary(1, 0, 1), runner.run())
+        assertEquals(now + RetryPolicy.LONGEST_MS, store.nextAt(now))
+    }
+
+    @Test fun deadServerDoesNotDelayOther() {
+        val second = d.copy(id = "other", url = "https://other.invalid/")
+        config.saveDestination(second)
+        config.saveRule(rule.copy(destinationIds = listOf(d.id, second.id)))
+        val reached = CountDownLatch(1)
+        respond = {
+            if (it.url == d.url) {
+                assertTrue(reached.await(3, TimeUnit.SECONDS))
+                SendResult.NoAnswer(Problem.TIMEOUT)
+            } else {
+                reached.countDown()
+                answer(200)
+            }
+        }
+        assertEquals(RunSummary(1, 0, 1), runner.run())
+    }
+
+    @Test fun offlineDoesNotCountAsAttempt() {
+        online = false
+        assertEquals(1, runner.run().waiting)
+        assertEquals(0, calls.get())
+        assertEquals(0, store.due(now + 60000).single().attempts)
+    }
+
+    @Test fun editedDestinationIsUsedForWaiting() {
+        respond = { answer(500) }
+        runner.run()
+        now += 10000
+        val changed = d.copy(url = "https://edited.invalid/")
+        config.saveDestination(changed)
+        respond = { assertEquals(changed.url, it.url); answer(200) }
+        assertEquals(1, runner.run().sent)
+    }
+
+    @Test fun parallelKicksSendOnce() {
+        val tasks = List(6) { java.util.concurrent.FutureTask { runner.run() } }
+        tasks.forEach { Thread(it).start() }
+        tasks.forEach { it.get(10, TimeUnit.SECONDS) }
+        assertEquals(1, calls.get())
+    }
+
+    @Test fun missingKeyKeepsDeliveryButDeletionFailsVisibly() {
+        TestStorage.deleteKeys()
+        assertEquals(1, runner.run().waiting)
+        assertEquals(0, calls.get())
+        config.deleteDestination(d.id)
+        assertEquals(1, store.counts().failed)
+        assertEquals(LogLine.FAILED, store.log(1).single().kind)
+    }
+
+    @Test fun danglingRuleFailsVisibly() {
+        config.deleteDestination(d.id)
+        assertEquals(1, runner.run().failed)
+    }
+
+    @Test fun damagedDatabaseWithNoRulesKeepsSms() {
+        config.deleteRule(rule.id)
+        Settings.databaseDamagedAt = now
+        runner.run()
+        assertEquals(1, store.unevaluated().size)
+    }
+
+    @Test fun interruptedAndOutOfMemoryKeepMessage() {
+        for (error in listOf(InterruptedException(), OutOfMemoryError())) {
+            try {
+                runner.evaluate { _, _ -> throw error }
+                assertEquals(1, store.unevaluated().size)
+            } finally {
+                Thread.interrupted()
+            }
+        }
+    }
+
+    @Test fun deliveryKeepsItsTimeZone() {
+        val message = store.unevaluated().single()
+        val timed = rule.copy(textTemplate = "{{receivedAt}}")
+        val zone = java.time.ZoneId.of("Pacific/Kiritimati")
+        store.finishEvaluation(message.id, listOf(RuleResult(timed, Outcome.MATCHED, emptyList())), zone)
+        respond = {
+            assertTrue(String(it.body!!).contains("+14:00"))
+            answer(200)
+        }
+        assertEquals(1, runner.run().sent)
+    }
+
+    @Test fun incompleteDestinationWaitsForInput() {
+        config.replaceAll(Config(listOf(d), listOf(rule), setOf(d.id)))
+        assertEquals(1, runner.run().waiting)
+        assertEquals(0, calls.get())
+    }
+}

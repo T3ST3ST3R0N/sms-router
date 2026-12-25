@@ -82,7 +82,7 @@ class ConfigStoreTest {
         assertEquals(listOf("d1", "d2"), waiting().map { it.destinationId })
     }
 
-    @Test fun deletingADestinationDeletesItsWaitingDeliveries() {
+    @Test fun deletingADestinationFailsItsWaitingDeliveries() {
         open().replaceAll(sample)
         addDeliveries("r1")
         addDeliveries("r2")
@@ -93,11 +93,11 @@ class ConfigStoreTest {
         open().deleteDestination("d1")
         assertEquals(listOf("d2", "d3", "d4"), open().load().destinations.map { it.id })
         assertEquals(setOf("d2", "d3"), waiting().map { it.destinationId }.toSet())
-        assertEquals("failed ones stay", 1, MessageStore(storage.open()).counts().failed)
+        assertEquals("previous and newly failed ones stay", 2, MessageStore(storage.open()).counts().failed)
 
         assertTrue(storage.contains("body for r2"))
         open().deleteDestination("d3")
-        assertFalse("no delivery needs this text now", storage.contains("body for r2"))
+        assertTrue("the failed delivery still needs its text", storage.contains("body for r2"))
         assertTrue(storage.contains("body for r1"))
     }
 
