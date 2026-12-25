@@ -2,53 +2,65 @@ package io.github.t3st3st3r0n.smsrouter.core
 
 /**
  * Guesses whether a text carries a one-time code. Losing a real message is worse than forwarding a code,
- * so every doubtful case is "no".
+ * so only the known forms below count, and anything else is "no".
  */
 object OneTimeCode {
-    private val KEYWORDS = setOf("code", "otp", "verification", "password", "کد", "رمز")
+    private const val NUMBER = "([0-9۰-۹٠-٩]{4,8})"
 
-    /** Next to a keyword, these mean another kind of code, such as the tracking code of a bank transfer. */
-    private val OTHER_KINDS = setOf(
-        "tracking", "reference", "order", "discount", "promo", "postal", "zip", "area", "country", "branch", "error",
-        "پیگیری", "رهگیری", "مرجع", "سفارش", "تخفیف", "پستی", "ملی", "شعبه",
-    )
-    private val CURRENCIES = setOf("rial", "rials", "irr", "toman", "tomans", "usd", "eur", "gbp", "ریال", "تومان")
-    private const val CURRENCY_SIGNS = "$€£"
+    private const val KIND = "(?:verification|log[ -]?in|sign[ -]?in|security|authentication|activation|one[ -]?time|otp)"
+    private const val PERSIAN_KIND =
+        "(?:ورود|پویا|تایید|تأیید|تائید|فعال ?سازی|یک ?بار ?مصرف|عبور|دوم|امنیتی|احراز هویت)"
+
+    /** Clear enough alone. A bare "code" is not: it can be a booking code or a transaction code. */
+    private const val KEYWORD =
+        "(?:$KIND code|your code|otp|password|verification|رمز(?: $PERSIAN_KIND)*(?: شما)?|کد(?: $PERSIAN_KIND)+(?: شما)?|کد شما)"
+
+    /** A bare "code" counts only at the start of a sentence and with a colon or "is", as in "Code: 482913". */
+    private const val BARE_CODE = "(?:^|[.!?؟\\n]) *(?:code|کد)(?= is| ?:)"
+
+    /** "Your login code is 482913". The number may be on a later line. */
+    private val KEYWORD_FIRST = Regex("(?:(?<!\\p{L})$KEYWORD|$BARE_CODE)(?!\\p{L})(?: is)?([ \\n:=#(\"-]{0,10})$NUMBER")
+
+    /** "482913 is your login code", with up to three other words, such as the name of a service. */
+    private val NUMBER_FIRST = Regex("$NUMBER is your (?:code|(?:[\\p{L}-]+ ){0,3}(?:$KIND code|otp|password))(?!\\p{L})")
 
     /** Between two digits, these make one longer number, date or time. */
     private const val SEPARATORS = ".,:/'٬٫،"
 
-    private val SENTENCE_END = Regex("[\\r\\n]+|[.!?؟]+(?=\\s|$)")
+    private val CURRENCIES = setOf("rial", "rials", "irr", "toman", "tomans", "usd", "eur", "gbp", "ریال", "تومان")
+    private const val CURRENCY_SIGNS = "$€£"
+
+    fun looksLikeCode(body: String): Boolean {
+        val s = normalize(body)
+        return KEYWORD_FIRST.findAll(s).any {
+            val number = it.groups[2]!!.range
+            isCodeNumber(s, number) && ('\n' !in it.groupValues[1] || endsLine(s, number))
+        } || NUMBER_FIRST.findAll(s).any { isCodeNumber(s, it.groups[1]!!.range) }
+    }
 
     /**
-     * True if a sentence has both a keyword and a standalone number of 4 to 8 digits,
-     * or if the number is alone on the line after a sentence with a keyword.
+     * Lower case, single spaces and Persian letters where senders use the similar Arabic ones.
+     * Invisible characters, such as the joiner inside Persian words, become spaces too.
      */
-    fun looksLikeCode(body: String): Boolean {
-        var keywordBefore = false
-        // Some senders use the Arabic forms of these two Persian letters.
-        for (part in body.replace('ك', 'ک').replace('ي', 'ی').split(SENTENCE_END)) {
-            if (part.isBlank()) continue
-            val keyword = hasKeyword(part)
-            if ((keyword || keywordBefore && part.none { it.isLetter() }) && hasCodeNumber(part)) return true
-            keywordBefore = keyword
+    private fun normalize(body: String): String {
+        val out = StringBuilder(body.length)
+        for (c in body) {
+            when {
+                c == '\n' || c == '\r' -> out.append('\n')
+                c.isWhitespace() || c.category == CharCategory.FORMAT -> if (!out.endsWith(' ')) out.append(' ')
+                c == 'ك' -> out.append('ک')
+                c == 'ي' -> out.append('ی')
+                else -> out.append(c.lowercaseChar())
+            }
         }
-        return false
+        return out.toString()
     }
 
-    private fun hasKeyword(s: String) = runs(s) { it.isLetter() }.any {
-        s.substring(it).lowercase() in KEYWORDS && wordBefore(s, it.first) !in OTHER_KINDS && wordAfter(s, it.last) !in OTHER_KINDS
-    }
+    private fun isCodeNumber(s: String, number: IntRange) = isStandalone(s, number) && !isAmount(s, number)
 
-    private fun hasCodeNumber(s: String) = runs(s, ::isDigit).any {
-        it.last - it.first in 3..7 && isStandalone(s, it) && !isAmount(s, it)
-    }
-
-    private fun isStandalone(s: String, number: IntRange): Boolean {
-        val before = s.getOrNull(number.first - 1)
-        val after = s.getOrNull(number.last + 1)
-        return !joins(before, s.getOrNull(number.first - 2)) && !joins(after, s.getOrNull(number.last + 2))
-    }
+    private fun isStandalone(s: String, number: IntRange): Boolean =
+        !joins(s.getOrNull(number.first - 1), s.getOrNull(number.first - 2)) &&
+            !joins(s.getOrNull(number.last + 1), s.getOrNull(number.last + 2))
 
     /** True if [next], beside a number, makes it part of something longer. [beyond] is the character after that. */
     private fun joins(next: Char?, beyond: Char?): Boolean = when {
@@ -59,31 +71,15 @@ object OneTimeCode {
         else -> next in SEPARATORS && beyond != null && beyond.isDigit()
     }
 
-    private fun isAmount(s: String, number: IntRange): Boolean =
-        listOf(s.substring(0, number.first).trimEnd().lastOrNull(), s.substring(number.last + 1).trimStart().firstOrNull())
-            .any { it != null && it in CURRENCY_SIGNS } ||
-            wordBefore(s, number.first) in CURRENCIES || wordAfter(s, number.last) in CURRENCIES
-
-    /** The word that ends just before [index], with only spaces between. */
-    private fun wordBefore(s: String, index: Int) =
-        s.substring(0, index).trimEnd().takeLastWhile { it.isLetter() }.lowercase()
-
-    /** The word that starts just after [index], with only spaces between. */
-    private fun wordAfter(s: String, index: Int) =
-        s.substring(index + 1).trimStart().takeWhile { it.isLetter() }.lowercase()
-
-    // Not Char.isDigit, which also accepts digits of scripts no code is sent in.
-    private fun isDigit(c: Char) = c in '0'..'9' || c in '۰'..'۹' || c in '٠'..'٩'
-
-    /** Every longest stretch of characters that pass [test]. */
-    private fun runs(s: String, test: (Char) -> Boolean): List<IntRange> {
-        val found = ArrayList<IntRange>()
-        var i = 0
-        while (i < s.length) {
-            val start = i
-            while (i < s.length && test(s[i])) i++
-            if (i > start) found += start until i else i++
-        }
-        return found
+    private fun isAmount(s: String, number: IntRange): Boolean {
+        val before = s.substring(0, number.first).trimEnd()
+        val after = s.substring(number.last + 1).trimStart()
+        return before.lastOrNull().let { it != null && it in CURRENCY_SIGNS } ||
+            after.firstOrNull().let { it != null && it in CURRENCY_SIGNS } ||
+            after.takeWhile { it.isLetter() } in CURRENCIES
     }
+
+    /** True if no word or other number follows on the same line. */
+    private fun endsLine(s: String, number: IntRange) =
+        s.substring(number.last + 1).substringBefore('\n').none { it.isLetterOrDigit() }
 }

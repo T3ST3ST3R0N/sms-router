@@ -14,11 +14,12 @@ class RegexTimeout : Exception("Regex took too long")
  * Runs regular expressions with a time limit.
  *
  * A running match cannot be stopped, on Android least of all, so each one gets its own daemon thread and the
- * caller stops waiting. The pattern is then refused for a while, so that stuck threads cannot pile up.
+ * caller stops waiting. The pattern is then refused for 10 minutes, so that stuck threads cannot pile up.
+ *
+ * [nanoTime] measures those minutes. Android must pass `SystemClock.elapsedRealtimeNanos`: the default stops
+ * while the phone sleeps, so a refusal could last for hours.
  */
-class SafeRegex internal constructor(val timeoutMs: Long, private val nanoTime: () -> Long) {
-    constructor(timeoutMs: Long = 500) : this(timeoutMs, System::nanoTime)
-
+class SafeRegex(val timeoutMs: Long = 500, private val nanoTime: () -> Long = System::nanoTime) {
     /** Patterns that timed out, and when. */
     private val slow = ConcurrentHashMap<String, Long>()
 
