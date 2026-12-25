@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SMS Router</string>
+    <string name="http_warning">با HTTP پیام‌ها و اطلاعات ورود بدون رمزگذاری فرستاده می‌شوند. هر کسی در مسیر شبکه می‌تواند آن‌ها و پاسخ سرور را بخواند یا تغییر دهد. اگر ممکن است از HTTPS استفاده کنید.</string>
 </resources>

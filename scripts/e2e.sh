@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 app=io.github.t3st3st3r0n.smsrouter
 out=$(mktemp /var/tmp/router.XXXXXXXX)
 python3 scripts/fake_server.py "$out" &
 server=$!
 trap 'kill "$server"; unlink "$out"' EXIT
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+trap 'adb shell am broadcast -n "$app/.DebugReceiver" --ez status true; adb shell content query --uri content://sms/inbox --projection _id:date:date_sent' ERR
 adb shell am broadcast --include-stopped-packages -n "$app/.DebugReceiver"
 check_sms() {
     adb emu sms send 15550100 "$1"
@@ -13,9 +14,12 @@ check_sms() {
         if grep -Fxq "$1" "$out"; then return; fi
         sleep 1
     done
-    exit 1
+    return 1
 }
+adb shell cmd appops set com.android.shell WRITE_SMS allow
 adb shell content insert --uri content://sms/inbox --bind address:s:15550100 --bind body:s:SampleInbox
+adb shell content query --uri content://sms/inbox --projection _id:date:date_sent
+adb shell cmd appops set com.android.shell WRITE_SMS default
 adb shell cmd jobscheduler run -f "$app" 2
 for i in {1..15}; do grep -Fxq SampleInbox "$out" && break; sleep 1; done
 grep -Fxq SampleInbox "$out"

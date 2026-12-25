@@ -163,6 +163,15 @@ class PipelineTest {
         assertEquals(0, calls.get())
     }
 
+    @Test fun configuredHttpIsAllowedWithWarning() {
+        val plain = d.copy(url = "http://example.invalid/")
+        assertEquals(io.github.t3st3st3r0n.smsrouter.R.string.http_warning, plain.transportWarning())
+        assertNull(d.transportWarning())
+        config.saveDestination(plain)
+        respond = { assertEquals(plain.url, it.url); answer(200) }
+        assertEquals(1, runner.run().sent)
+    }
+
     @Test fun editDuringBatchAppliesToNextWaitingDelivery() {
         add(2)
         val changed = d.copy(url = "https://new.invalid/")
