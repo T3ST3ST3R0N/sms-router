@@ -137,7 +137,7 @@ object RequestBuilder {
     }
 
     /** Keeps only the characters HTTP allows in a header name. */
-    private fun headerName(name: String) =
+    internal fun headerName(name: String) =
         name.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "!#$%&'*+-.^_`|~" }
 
     /**
