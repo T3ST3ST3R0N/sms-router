@@ -68,9 +68,21 @@ class ConfigCheckTest {
 
     @Test fun proxies() {
         fun proxy(host: String, port: Int) = good.copy(proxy = Proxy(ProxyType.HTTP, host, port, null, null))
-        for (d in listOf(proxy("a", 1), proxy("::1", 65535))) assertEquals(none, ConfigCheck.destination(d))
-        for (h in listOf("", " ", "http://a", "a b", "user@a", "a\n")) assertOnly("proxy.host", ProblemKind.BAD_PROXY, proxy(h, 1))
+        val fine = listOf("a", "my_proxy.example", "نمونه.example", "192.0.2.1", "::1", "[::1]", "2001:db8::1")
+        for (h in fine) assertEquals(h, none, ConfigCheck.destination(proxy(h, 65535)))
+        val bad = listOf(
+            "", " ", "http://a", "a b", "user@a", "a\n", ".", "a:1", "a/b", "a%", "{{sender}}", "[abc]", "[::1", "::1]", "1:2",
+            "::ffff:192.0.2.1", "a\u200bb", "a\u200cb", "a\u200d", "\u2060a", "\ufeffa",
+        )
+        for (h in bad) assertOnly("proxy.host", ProblemKind.BAD_PROXY, proxy(h, 1))
         for (p in listOf(0, 65536, -1)) assertOnly("proxy.port", ProblemKind.BAD_PROXY, proxy("a", p))
+    }
+
+    @Test fun packageNames() {
+        for (p in listOf("com.example.app", "android", "com.Example_2.app")) assertEquals(p, none, check(FromApp(p)))
+        val bad = listOf("", " ", "com.example app", "com.example-app", "com/example", "com.ex\u0430mple", "com.example.\u06f1") +
+            "\u200b\u200c\u200d\u2060\ufeff\u00ad".map { "com.example$it.app" }
+        for (p in bad) assertEquals(p, listOf(Problem("condition.package", ProblemKind.BAD_PACKAGE)), check(FromApp(p)))
     }
 
     @Test fun presets() {
@@ -185,13 +197,17 @@ class ConfigCheckTest {
         )
         for (c in limited) assertEquals(none, check(c, Source.NOTIFICATION))
         val open = listOf(
-            text, FromApp(" "), Group(Mode.ALL, emptyList()), Group(Mode.ANY, emptyList()), Group(Mode.ANY, listOf(app, text)),
+            text, Group(Mode.ALL, emptyList()), Group(Mode.ANY, emptyList()), Group(Mode.ANY, listOf(app, text)),
             Group(Mode.NONE, listOf(app)), Group(Mode.NONE, listOf(Group(Mode.NONE, listOf(app)))),
         )
         for (c in open) {
             assertEquals(listOf(Problem("condition", ProblemKind.NO_APP)), check(c, Source.NOTIFICATION))
             assertEquals(none, check(c))
         }
+        assertEquals(
+            listOf(Problem("condition", ProblemKind.NO_APP), Problem("condition.package", ProblemKind.BAD_PACKAGE)),
+            check(FromApp(" "), Source.NOTIFICATION),
+        )
     }
 
     @Test fun ruleDestinations() {

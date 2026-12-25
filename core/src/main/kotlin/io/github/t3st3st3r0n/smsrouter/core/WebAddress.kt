@@ -6,10 +6,13 @@ internal class WebAddress private constructor(val scheme: String, val host: Stri
     val origin get() = "$scheme://$host" + if (port == null) "" else ":$port"
 
     companion object {
+        private const val HOST = """[\p{L}\p{N}._\-]+|\[[0-9A-Fa-f:]+\]"""
+        private val WHOLE_HOST = Regex(HOST)
+
         // An "@" after the host is refused, because it can mean that a password holds "/", "?" or "#", and then the
         // part before it is not the host. A path or query can use "%40" instead.
         private val ADDRESS = Regex(
-            """(https?)://(?:[^/?#@\\\s]*@)?([\p{L}\p{N}._\-]+|\[[0-9A-Fa-f:]+\])(?::([0-9]{1,5}))?(?:[/?#][^@]*)?""",
+            """(https?)://(?:[^/?#@\\\s]*@)?($HOST)(?::([0-9]{1,5}))?(?:[/?#][^@]*)?""",
             RegexOption.IGNORE_CASE,
         )
 
@@ -21,6 +24,9 @@ internal class WebAddress private constructor(val scheme: String, val host: Stri
             return WebAddress(scheme.lowercase(), host, number)
         }
 
+        /** True for the host of a proxy. It follows the rule for addresses, but IPv6 may also come without brackets. */
+        fun isProxyHost(host: String) = if (':' in host && '[' !in host) isIpv6(host) else WHOLE_HOST.matches(host) && isHost(host)
+
         private fun isHost(host: String) =
             if (host.startsWith("[")) isIpv6(host.substring(1, host.length - 1)) else host.any { it.isLetterOrDigit() }
 
@@ -29,7 +35,9 @@ internal class WebAddress private constructor(val scheme: String, val host: Stri
             val halves = s.split("::")
             val groups = halves.flatMap { if (it.isEmpty()) emptyList() else it.split(":") }
             val sizeFits = if (halves.size == 1) groups.size == 8 else halves.size == 2 && groups.size < 8
-            return sizeFits && groups.all { it.length in 1..4 }
+            return sizeFits && groups.all { it.length in 1..4 && it.all(::isHexDigit) }
         }
+
+        private fun isHexDigit(c: Char) = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
     }
 }

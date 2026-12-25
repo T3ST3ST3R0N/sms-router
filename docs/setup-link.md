@@ -66,6 +66,8 @@ Limits for one link:
 - 500 conditions in all rules together, where each `all`, `any` and `none` counts too
 - 50 `regex` conditions in all rules together, each with at most 1,000 characters (UTF-16 units)
 
+Later versions of the app may raise these limits, but never lower them.
+
 For a QR code, shorter is better: aim for under 500 characters, and test it with a real phone. Leave out fields that have their default value. A QR code can hold at most 2,953 characters of this kind, and codes near that size are hard to scan.
 
 ## Security
@@ -79,7 +81,12 @@ For a QR code, shorter is better: aim for under 500 characters, and test it with
 
 A field without a default is required. An optional field may also be `null`, which means the default. **Check your spelling: the app ignores fields it does not know.** A misspelled optional field then has its default value, which can forward more than you intended. For example, with `texttemplate` instead of `textTemplate` the whole message is sent. Names and words are case sensitive, numbers are integers written without a decimal point, and an object must not repeat a key.
 
-Names, addresses, proxy hosts, header names and package names must not contain control characters, line breaks or characters that change the text direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), because they could mislead the user who reviews the link. Names must not be blank.
+Some characters could mislead the user who reviews the link, so these fields are strict:
+
+- Names and addresses must not contain control characters, line breaks or characters that change the text direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). Names must not be blank.
+- The host of an address or proxy is a name made of letters and digits of any script, `.`, `-` and `_`, or an IP address. An IPv6 address needs brackets in `url`, and may have them in `proxy`. The form that ends in an IPv4 address, such as `[::ffff:192.0.2.1]`, is refused: write it in hex, as `[::ffff:c000:201]`.
+- Header names allow only ASCII letters, digits and ``!#$%&'*+-.^_`|~``.
+- Package names allow only ASCII letters, digits, `_` and `.`.
 
 **Top level**
 
@@ -143,14 +150,14 @@ Variables for the address, header values and body: `{{text}}` (the result of the
 | `sender` | `op`, `value` | The number or the contact name |
 | `body` | `op`, `value` | The message text |
 | `sim` | `slot` | The SIM slot, 0 to 3. The first slot is 0. |
-| `time` | `fromMinute`, `toMinute` | Minutes since midnight, 0 to 1439. The end is not included. The range may cross midnight, and two equal values mean the whole day. |
-| `weekdays` | `days` | List of `monday` to `sunday` |
+| `time` | `fromMinute`, `toMinute` | Minutes since midnight, 0 to 1439. The end is not included. The range may cross midnight, and two equal values mean the whole day. Uses the arrival time in the phone's time zone. |
+| `weekdays` | `days` | List of `monday` to `sunday`. Uses the arrival time in the phone's time zone. |
 | `app` | `package` | Notifications of the app with this package name |
 | `all`, `any`, `none` | `items` | All, at least one, or none of the conditions in the list. |
 
 **Some conditions match every message**, so use them only if you mean it: an empty `all`, an empty `none`, `contains` or `regex` with an empty `value`, and `time` with two equal values. An empty `any` and an empty `days` list match nothing, so inside `none` they have the opposite effect.
 
-`op` is `exact`, `contains`, `excludes` (does not contain) or `regex`. Only `regex` can be case sensitive, and it finds the pattern anywhere in the text. These rules are only for `sender`:
+`op` is `exact`, `contains`, `excludes` (does not contain) or `regex`. Only `regex` can be case sensitive, and it finds the pattern anywhere in the text. Patterns use the Java syntax as Android implements it (`java.util.regex.Pattern`). If Android cannot compile a pattern, the app refuses the whole link. These rules are only for `sender`:
 
 - `excludes` matches only if neither the number nor the name contains the value. The other operators need just one of the two to match.
 - Spaces and dashes in phone numbers are ignored, and Persian, Arabic and other digits count as 0-9. `regex` is the exception: it sees the sender exactly as received.

@@ -28,7 +28,7 @@ enum class ProblemKind {
     BAD_NAME,
     BAD_PRESET,
 
-    /** With a character that hides or reorders text. */
+    /** Empty, or with anything but ASCII letters, digits, "_" and ".". */
     BAD_PACKAGE,
 
     // The limits. Nothing else is reported while one is exceeded.
@@ -117,7 +117,7 @@ object ConfigCheck {
         expect(CodeList.problem(d.finalFailure) == null, "finalFailure", ProblemKind.BAD_CODE_LIST)
         expect(d.timeoutSec in 1..120, "timeoutSec", ProblemKind.BAD_TIMEOUT)
         d.proxy?.let {
-            expect(isProxyHost(it.host), "proxy.host", ProblemKind.BAD_PROXY)
+            expect(WebAddress.isProxyHost(it.host), "proxy.host", ProblemKind.BAD_PROXY)
             expect(it.port in 1..65535, "proxy.port", ProblemKind.BAD_PROXY)
         }
         expect(d.maxText == null || d.maxText > 0, "maxText", ProblemKind.BAD_MAX_TEXT)
@@ -150,7 +150,7 @@ object ConfigCheck {
                 if (c.toMinute !in MINUTES) yield(Problem("$where.toMinute", ProblemKind.BAD_TIME))
             }
             is Condition.FromApp ->
-                if (c.packageName.any(::misleads)) yield(Problem("$where.package", ProblemKind.BAD_PACKAGE))
+                if (!isPackage(c.packageName)) yield(Problem("$where.package", ProblemKind.BAD_PACKAGE))
             is Condition.Group -> if (placed.depth > MAX_GROUP_DEPTH) yield(Problem(where, ProblemKind.TOO_DEEP))
             is Condition.Sender, is Condition.Body, is Condition.Weekdays -> Unit
         }
@@ -201,8 +201,8 @@ object ConfigCheck {
 
     private fun isHeaderName(name: String) = name.isNotEmpty() && RequestBuilder.headerName(name) == name
 
-    private fun isProxyHost(host: String) =
-        host.isNotEmpty() && host.none { it.isWhitespace() || misleads(it) || it in "/\\?#@" }
+    private fun isPackage(s: String) =
+        s.isNotEmpty() && s.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_." }
 
     private fun isJson(s: String) = try {
         Json.parse(s)
