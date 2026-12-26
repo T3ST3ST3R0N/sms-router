@@ -19,7 +19,9 @@ import io.github.t3st3st3r0n.smsrouter.send.*
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.FutureTask
-import org.junit.*
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
 import org.junit.Assert.*
 
 class ScreensTest {
@@ -31,7 +33,14 @@ class ScreensTest {
     private val rule = Rule("r", "Delivery notices", true, Source.SMS, group, listOf(d.id))
     private lateinit var screen: Screen
 
+    private var fresh = false
+
     @Before fun arrange() {
+        // Only a freshly installed instrumentation target may supply public screenshots.
+        check(app.config.load() == Config(emptyList(), emptyList()) && app.config.lostDestinationIds().isEmpty())
+        check(app.messages.log(1).isEmpty() && app.messages.unevaluated().isEmpty())
+        check(app.messages.counts() == Counts(0, 0, null, null, null))
+        fresh = true
         for (permission in listOf("READ_SMS", "RECEIVE_SMS")) {
             val fd = inst.uiAutomation.executeShellCommand("pm grant ${app.packageName} android.permission.$permission")
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
@@ -41,6 +50,7 @@ class ScreensTest {
     }
 
     @After fun reset() {
+        if (!fresh) return
         close()
         Screen.overrideConfig = null
         app.getSystemService(JobScheduler::class.java)!!.cancelAll()
