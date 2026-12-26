@@ -100,6 +100,16 @@ class HealthTest {
         assertEquals(n, active().size)
     }
 
+    /** Android 8 can ignore a cancel while it still posts the alert, so this cancels until the alert is gone. */
+    private fun remove(cancel: () -> Unit) {
+        repeat(100) {
+            cancel()
+            if (active().isEmpty()) return
+            Thread.sleep(50)
+        }
+        fail("Android did not remove the alert")
+    }
+
     @Test fun alertIsShownOnceAndRemovedWhenSolved() {
         val state = HealthState(problems(permitted = false))
         Alerts.update(c, state)
@@ -151,8 +161,7 @@ class HealthTest {
         val dismiss = alert.notification.deleteIntent
         assertNotNull("the app does not learn that the alert was dismissed", dismiss)
         dismiss.send()
-        nm.cancel(alert.tag, alert.id)
-        awaitCount(0)
+        remove { nm.cancel(alert.tag, alert.id) }
         // Android delivers the broadcast later, on a slow phone much later.
         repeat(200) {
             if (Trouble.entries.any { Settings.dismissedAlert(it.name) != null }) return
@@ -193,8 +202,7 @@ class HealthTest {
         Alerts.update(c, state)
         awaitCount(1)
         // A reboot removes notifications without telling the app.
-        nm.cancelAll()
-        awaitCount(0)
+        remove { nm.cancelAll() }
         Alerts.update(c, state)
         awaitCount(1)
     }
