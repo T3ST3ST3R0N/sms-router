@@ -136,6 +136,51 @@ class ImportTest : ScreenFixture() {
         assertEquals(setOf(id), app.config.load().incompleteIds)
     }
 
+    @Test fun enteringAnAddressKeepsTheBodyOfAnImportedDestination() {
+        val body = Body.JsonBody("{\"message\":\"{{text}}\",\"from\":\"{{sender}}\"}")
+        app.config.append(SetupLink.decode(SetupLink.encode(Config(listOf(d.copy(body = body)), emptyList()),
+            SetupLink.WEB_PAGE, false)))
+        val id = app.config.load().incompleteIds.single()
+        for (address in listOf(d.url, "https://example.invalid/another-path")) {
+            open(DestinationEditActivity::class.java, id)
+            type("url", address)
+            click("save")
+            await { ui { screen.isFinishing } }
+            val saved = app.config.load().destinations.single()
+            assertEquals(address, saved.url)
+            assertEquals("the server would get another format", body, saved.body)
+        }
+    }
+
+    @Test fun importFromALinkEndsOnHomeSoTheUserSeesTheResult() {
+        review(Config(listOf(d), listOf(rule)))
+        val monitor = inst.addMonitor(HomeActivity::class.java.name, null, false)
+        try {
+            click("import")
+            assertNotNull("nothing shows that it worked", inst.waitForMonitorWithTimeout(monitor, 10000))
+        } finally { inst.removeMonitor(monitor) }
+        assertEquals(1, app.config.rules().size)
+    }
+
+    @Test fun importingTheSameAddressAgainIsWarnedAbout() {
+        val id = app.resources.getIdentifier("same_address", "string", app.packageName)
+        assertNotEquals("no such warning", 0, id)
+        review(Config(listOf(d), listOf(rule)))
+        assertFalse(app.getString(id) in contents())
+        seed()
+        review(Config(listOf(d, d.copy(id = "other", url = "https://example.invalid/other")), listOf(rule)))
+        assertEquals(1, contents().split(screen.getString(id)).size - 1)
+    }
+
+    @Test fun patternsThatMatchAnythingAreWarnedAbout() {
+        val all = listOf(Condition.Body(TextOp.REGEX, ".*"), Condition.Sender(TextOp.REGEX, "[\\s\\S]"),
+            Condition.Body(TextOp.REGEX, "(?i)^"))
+        val some = listOf(Condition.Body(TextOp.REGEX, "parcel"), Condition.Body(TextOp.REGEX, "[0-9]+"),
+            Condition.Body(TextOp.REGEX, "^$"))
+        review(Config(listOf(d), (all + some).mapIndexed { i, c -> rule.copy(id = "$i", condition = c) }))
+        assertEquals(all.size, contents().split(screen.getString(R.string.matches_everything)).size - 1)
+    }
+
     @Test fun exportWithoutSecretsByDefault() {
         seed(target)
         val file = SetupFile.export(app.config)

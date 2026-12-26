@@ -55,6 +55,14 @@ abstract class ScreenFixture {
     @After fun reset() {
         if (!fresh) return
         close()
+        // An import from a link leaves Home open.
+        ui {
+            val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            for (stage in androidx.test.runner.lifecycle.Stage.entries) {
+                monitor.getActivitiesInStage(stage).toList().forEach { if (!it.isFinishing) it.finish() }
+            }
+        }
+        inst.waitForIdleSync()
         Screen.overrideConfig = null
         app.getSystemService(JobScheduler::class.java)!!.cancelAll()
         app.db.transaction { db ->

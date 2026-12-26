@@ -38,6 +38,17 @@ class SetupTest : ScreenFixture() {
         assertTrue(ui { view("testDestination").isClickable })
     }
 
+    @Test fun returningFromPhoneSettingsKeepsThePlace() {
+        open(SetupActivity::class.java)
+        fun scroll() = screen.page.parent as android.widget.ScrollView
+        ui { scroll().scrollTo(0, 200) }
+        assertEquals(200, ui { scroll().scrollY })
+        ui { inst.callActivityOnResume(screen) }
+        await { ui { screen.ready && !screen.page.isLayoutRequested } }
+        inst.waitForIdleSync()
+        assertEquals(200, ui { scroll().scrollY })
+    }
+
     @Test fun restrictedSettingsHelpAppearsAfterRefusal() {
         for (type in listOf(HomeActivity::class.java, SetupActivity::class.java,
             RuleEditActivity::class.java, ImportActivity::class.java)) {
