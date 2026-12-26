@@ -62,6 +62,13 @@ object Settings {
         get() = prefs.getBoolean("cleanupFailed", false)
         set(v) = save("cleanupFailed", v)
 
+    /** What the user swiped away for the problem [name], or null. See Alerts. */
+    internal fun dismissedAlert(name: String): String? = prefs.getString("dismissed$name", null)
+
+    internal fun dismissAlert(name: String, alert: String?) {
+        if (dismissedAlert(name) != alert) save("dismissed$name", alert)
+    }
+
     var lastOpenedAt: Long
         get() = prefs.getLong("lastOpenedAt", 0)
         set(v) = save("lastOpenedAt", v)

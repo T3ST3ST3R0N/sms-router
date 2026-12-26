@@ -22,7 +22,8 @@ enum class Trouble {
     SERVICE_REFUSED, NOTIFICATION_ACCESS, REMINDER, DATABASE_DAMAGE, CLEANUP, HEARTBEAT_ADDRESS
 }
 
-data class HealthState(val troubles: Map<Trouble, String>)
+/** [lastFailure] tells a new final failure from one that the user has already seen. */
+data class HealthState(val troubles: Map<Trouble, String>, val lastFailure: Long = 0)
 
 object Health {
     private val stuck = TimeUnit.MINUTES.toMillis(30)
@@ -92,7 +93,7 @@ object Health {
         if (Settings.heartbeatMinutes > 0 && Settings.heartbeatAddress == null) {
             add(Trouble.HEARTBEAT_ADDRESS, R.string.heartbeat_lost)
         }
-        return HealthState(problems)
+        return HealthState(problems, store.lastFailure())
     }
 
     @Synchronized
