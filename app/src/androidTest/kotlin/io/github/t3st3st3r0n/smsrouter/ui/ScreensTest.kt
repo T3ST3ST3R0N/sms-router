@@ -27,14 +27,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.*
 
-class ScreensTest {
-    private val inst = InstrumentationRegistry.getInstrumentation()
-    private val app = inst.targetContext.applicationContext as App
-    private val d = Presets.webhook("https://example.invalid/invented-path").copy(id = "sample", name = "Parcel updates")
-    private val group = Condition.Group(Condition.Mode.ALL, listOf(Condition.Body(TextOp.CONTAINS, "parcel"),
+abstract class ScreenFixture {
+    protected val inst = InstrumentationRegistry.getInstrumentation()
+    protected val app = inst.targetContext.applicationContext as App
+    protected val d = Presets.webhook("https://example.invalid/invented-path").copy(id = "sample", name = "Parcel updates")
+    protected val group = Condition.Group(Condition.Mode.ALL, listOf(Condition.Body(TextOp.CONTAINS, "parcel"),
         Condition.Sender(TextOp.CONTAINS, "1555")))
-    private val rule = Rule("r", "Delivery notices", true, Source.SMS, group, listOf(d.id))
-    private lateinit var screen: Screen
+    protected val rule = Rule("r", "Delivery notices", true, Source.SMS, group, listOf(d.id))
+    protected lateinit var screen: Screen
 
     private var fresh = false
 
@@ -65,18 +65,18 @@ class ScreensTest {
         app.getSharedPreferences("settings", 0).edit().clear().commit()
     }
 
-    private fun <T> ui(block: () -> T): T {
+    protected fun <T> ui(block: () -> T): T {
         val task = FutureTask<T> { block() }
         inst.runOnMainSync(task)
         return task.get()
     }
 
-    private fun close() {
+    protected fun close() {
         if (::screen.isInitialized) ui { if (!screen.isFinishing) screen.finish() }
         inst.waitForIdleSync()
     }
 
-    private fun await(condition: () -> Boolean) {
+    protected fun await(condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return
             Thread.sleep(50)
@@ -84,22 +84,36 @@ class ScreensTest {
         fail("Screen did not reach expected state")
     }
 
-    private fun open(type: Class<out Screen>, id: String? = null) {
+    protected fun open(type: Class<out Screen>, id: String? = null) {
         close()
         val intent = Intent(app, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("id", id)
+        if (type == ImportActivity::class.java && id == rule.id) {
+            val sample = Config(listOf(d.copy(url = "http://example.invalid/invented-path")),
+                listOf(rule.copy(skipCodes = false)))
+            intent.action = Intent.ACTION_VIEW
+            intent.data = android.net.Uri.parse(SetupLink.encode(sample, SetupLink.WEB_PAGE)
+                .replace(SetupLink.WEB_PAGE + "#", "smsrouter://setup/"))
+        }
+        launch(intent)
+    }
+
+    protected fun launch(intent: Intent) {
         screen = inst.startActivitySync(intent) as Screen
         await { ui { screen.ready && screen.page.width > 0 && !screen.page.isLayoutRequested } }
         inst.waitForIdleSync()
     }
 
-    private fun view(tag: String) = requireNotNull(screen.window.decorView.findViewWithTag<View>(tag)) { "Missing $tag" }
-    private fun click(tag: String) = ui { assertTrue(view(tag).performClick()) }
-    private fun type(tag: String, text: String) = ui { (view(tag) as EditText).setText(text) }
-    private fun text(tag: String) = ui { (view(tag) as TextView).text.toString() }
-    private fun dialog() = ui { screen.confirmation?.findViewById<TextView>(android.R.id.message)?.text?.toString() }
-    private fun accept() = ui { screen.confirmation!!.getButton(-1).performClick() }
+    protected fun view(tag: String) = requireNotNull(screen.window.decorView.findViewWithTag<View>(tag)) { "Missing $tag" }
+    protected fun click(tag: String) = ui { assertTrue(view(tag).performClick()) }
+    protected fun type(tag: String, text: String) = ui { (view(tag) as EditText).setText(text) }
+    protected fun text(tag: String) = ui { (view(tag) as TextView).text.toString() }
+    protected fun dialog() = ui { screen.confirmation?.findViewById<TextView>(android.R.id.message)?.text?.toString() }
+    protected fun accept() = ui { screen.confirmation!!.getButton(-1).performClick() }
 
-    private fun seed(target: Destination = d) = app.config.replaceAll(Config(listOf(target), listOf(rule)))
+    protected fun seed(target: Destination = d) = app.config.replaceAll(Config(listOf(target), listOf(rule)))
+}
+
+class ScreensTest : ScreenFixture() {
     private fun delivery(failed: Boolean = false) {
         val m = TestStorage.sms("Your parcel is ready", System.currentTimeMillis())
         app.messages.acceptBroadcast(m)
@@ -499,7 +513,8 @@ class ScreensTest {
 
     private val screens = listOf(HomeActivity::class.java, RulesActivity::class.java, RuleEditActivity::class.java,
             GroupActivity::class.java, RuleTestActivity::class.java, DestinationsActivity::class.java,
-            DestinationEditActivity::class.java, LogActivity::class.java, SettingsActivity::class.java)
+            DestinationEditActivity::class.java, LogActivity::class.java, SettingsActivity::class.java,
+            SetupActivity::class.java, ImportActivity::class.java)
 
     @Test fun firstStartOffersTheNextStep() {
         open(HomeActivity::class.java)
@@ -733,6 +748,21 @@ class ScreensTest {
                     }
                     capture("$language-$mode-320-expanded-${type.simpleName}", true)
                 }
+            }
+        }
+    }
+
+    @Test fun capturePasteAndExport() {
+        seed()
+        for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
+            for (small in listOf(false, true)) {
+                configure(language, mode, small)
+                val size = if (small) "320" else "Phone"
+                open(ImportActivity::class.java)
+                capture("$language-$mode-$size-Paste", small)
+                open(SettingsActivity::class.java)
+                click("exportOptions")
+                capture("$language-$mode-$size-Export", small)
             }
         }
     }
