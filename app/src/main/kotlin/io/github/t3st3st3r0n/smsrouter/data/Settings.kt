@@ -83,6 +83,11 @@ object Settings {
         get() = prefs.getLong("databaseDamagedAt", 0)
         set(v) = save("databaseDamagedAt", v)
 
+    /** Acknowledgment hides the warning without disabling the no-rules recovery guard. */
+    var acknowledgedDamageAt: Long
+        get() = prefs.getLong("acknowledgedDamageAt", 0)
+        set(v) = save("acknowledgedDamageAt", v)
+
     /** How many damaged databases were deleted to make room for a newer one. */
     var replacedCopies: Int
         get() = prefs.getInt("replacedCopies", 0)

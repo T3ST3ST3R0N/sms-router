@@ -372,6 +372,19 @@ class MessageStore(private val db: Db) {
         }
     }
 
+    /** Explicit discard after confirmation. Never touch another delivery or an unfinished evaluation. */
+    fun discardFailure(id: Long) {
+        val erased = db.transaction { t ->
+            val messageId = t.queryAll("SELECT message_id FROM deliveries WHERE id = ? AND state = 'FAILED'", id) {
+                it.getString(0)
+            }.singleOrNull() ?: return@transaction false
+            t.change("DELETE FROM deliveries WHERE id = ? AND state = 'FAILED'", id)
+            t.change("""DELETE FROM messages WHERE id = ? AND evaluated = 1 AND NOT EXISTS
+                (SELECT 1 FROM deliveries WHERE message_id = ?)""", messageId, messageId) > 0
+        }
+        if (erased) db.eraseOldPages()
+    }
+
     /** Makes a failed delivery wait again, as if it was new. */
     fun sendAgain(id: Long) {
         db.transaction {

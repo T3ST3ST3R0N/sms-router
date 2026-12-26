@@ -114,7 +114,7 @@
     <string name="headers">Headers</string>
     <string name="field_key">Field name</string>
     <string name="field_value">Value</string>
-    <string name="add_field">Add a field below</string>
+    <string name="add_field">Add field</string>
     <string name="auth">Authentication</string>
     <string name="none">None</string>
     <string name="bearer">Bearer token</string>
@@ -197,4 +197,13 @@
     <string name="minutes">Interval in minutes (0 for off, minimum 15)</string>
     <string name="heartbeat_address">Heartbeat address</string>
     <string name="invalid_settings">Use whole numbers. Set the heartbeat to 0 or at least 15 minutes.</string>
+    <string name="discard">Discard failed delivery</string>
+    <string name="confirm_discard">Discard this delivery permanently? The message will be erased if no other delivery or rule check needs it.</string>
+    <string name="acknowledge">Acknowledge damage</string>
+    <string name="target_count">Destinations selected (%1$d)</string>
+    <string name="collapse">−  %1$s</string>
+    <string name="expand">+  %1$s</string>
+    <string name="request_options">Method and body</string>
+    <string name="credentials">Headers and authentication</string>
+    <string name="delivery_options">Response codes and limits</string>
 </resources>

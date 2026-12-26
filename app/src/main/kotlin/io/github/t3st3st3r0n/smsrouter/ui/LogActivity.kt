@@ -28,6 +28,14 @@ class LogActivity : Screen() {
                         if (result == MessageStore.RULE) confirm(getString(R.string.unchecked_warning), retry)
                         else retry()
                     }
+                    action(R.string.discard, "discard$index") {
+                        confirm(getString(R.string.confirm_discard)) {
+                            async(work = {
+                                app.messages.discardFailure(id)
+                                io.github.t3st3st3r0n.smsrouter.health.Health.refresh(app)
+                            }) { render() }
+                        }
+                    }
                 }
             }
             if (lines.isEmpty()) label(getString(R.string.empty_log))

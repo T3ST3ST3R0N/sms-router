@@ -114,7 +114,7 @@
     <string name="headers">سرآیندها</string>
     <string name="field_key">نام فیلد</string>
     <string name="field_value">مقدار</string>
-    <string name="add_field">افزودن فیلد در پایین</string>
+    <string name="add_field">افزودن فیلد</string>
     <string name="auth">احراز هویت</string>
     <string name="none">هیچ‌کدام</string>
     <string name="bearer">توکن Bearer</string>
@@ -197,4 +197,13 @@
     <string name="minutes">فاصله به دقیقه (۰ برای خاموش، حداقل ۱۵)</string>
     <string name="heartbeat_address">نشانی اعلام فعالیت</string>
     <string name="invalid_settings">عدد صحیح وارد کنید. فاصله اعلام فعالیت را صفر یا حداقل ۱۵ دقیقه قرار دهید.</string>
+    <string name="discard">حذف ارسال ناموفق</string>
+    <string name="confirm_discard">این ارسال برای همیشه حذف شود؟ اگر ارسال یا بررسی قانون دیگری به پیام نیاز نداشته باشد، پیام پاک می‌شود.</string>
+    <string name="acknowledge">تأیید آگاهی از آسیب</string>
+    <string name="target_count">مقصدهای انتخابی (%1$d)</string>
+    <string name="collapse">−  %1$s</string>
+    <string name="expand">+  %1$s</string>
+    <string name="request_options">روش و بدنه</string>
+    <string name="credentials">سرآیندها و احراز هویت</string>
+    <string name="delivery_options">کدهای پاسخ و محدودیت‌ها</string>
 </resources>

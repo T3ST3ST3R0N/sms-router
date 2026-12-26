@@ -44,11 +44,16 @@ class RuleEditActivity : Screen() {
                     .putExtra("draft", ConfigCodec.ruleToJson(draft)), 1)
             }
             label(getString(R.string.empty_group))
-            heading(R.string.destinations)
+            val targets = heading(R.string.destinations)
             if (config.destinations.isEmpty()) label(getString(R.string.no_destination))
             val selected = config.destinations.mapIndexed { i, d ->
                 d.id to check(d.name, "target$i", d.id in r.destinationIds)
             }
+            fun showSelected() {
+                targets.text = getString(R.string.target_count, selected.count { it.second.isChecked })
+            }
+            showSelected()
+            selected.forEach { (_, box) -> box.setOnClickListener { showSelected() } }
             val skip = check(getString(R.string.skip), "skip", r.skipCodes)
             val stop = check(getString(R.string.stop), "stop", r.stopAfterMatch)
             val template = field(R.string.rule_template, "text", r.textTemplate, multi = true)

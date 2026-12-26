@@ -46,6 +46,13 @@ class SettingsActivity : Screen() {
             if (Settings.databaseDamagedAt > 0) card {
                 label(getString(R.string.damage, DateFormat.getDateTimeInstance().format(Date(Settings.databaseDamagedAt)),
                     Settings.replacedCopies), color = R.color.danger)
+                val damage = Settings.databaseDamagedAt
+                if (damage != Settings.acknowledgedDamageAt) action(R.string.acknowledge, "acknowledge") {
+                    async(work = {
+                        Settings.acknowledgedDamageAt = damage
+                        Health.refresh(app)
+                    }) { page.findViewWithTag<android.view.View>("acknowledge").visibility = android.view.View.GONE }
+                }
                 action(R.string.delete_copies, "copies") {
                     confirm(getString(R.string.confirm_copies)) {
                         async(work = { app.db.deleteDamagedCopies() }) { ok ->

@@ -111,6 +111,53 @@ abstract class Screen : Activity() {
         try { draw() } finally { container = outer }
     }
 
+    protected fun section(title: Int, key: String, expanded: Boolean, draw: () -> Unit) {
+        lateinit var content: LinearLayout
+        fun caption(open: Boolean) = getString(if (open) R.string.collapse else R.string.expand, getString(title))
+        button(caption(expanded), key) {
+            val show = content.visibility != View.VISIBLE
+            content.visibility = if (show) View.VISIBLE else View.GONE
+            page.findViewWithTag<Button>(key).text = caption(show)
+        }
+        val outer = container
+        content = add(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            background = shape(R.color.panel)
+            setPadding(dp(14), dp(6), dp(14), dp(16))
+        })
+        container = content
+        try { draw() } finally { container = outer }
+    }
+
+    protected fun fieldList(title: Int, key: String, values: List<Pair<String, String>>,
+                            privateFields: MutableList<EditText>): () -> List<Pair<String, String>> {
+        heading(title)
+        val rows = mutableListOf<Pair<EditText, EditText>>()
+        val list = add(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL })
+        fun append(name: String, value: String) {
+            val outer = container
+            container = list
+            val n = rows.size
+            try {
+                val left = field(R.string.field_key, "$key-key$n", name, secret = true)
+                val right = field(R.string.field_value, "$key-value$n", value, secret = true, multi = true)
+                if (privateFields.firstOrNull()?.transformationMethod == null) {
+                    left.transformationMethod = null
+                    right.transformationMethod = null
+                }
+                privateFields.addAll(listOf(left, right))
+                rows.add(left to right)
+            } finally { container = outer }
+        }
+        values.forEach { (k, v) -> append(k, v) }
+        action(R.string.add_field, key) {
+            append("", "")
+            rows.last().first.requestFocus()
+        }
+        return { rows.map { (k, v) -> k.value() to v.value() }.filterNot { it.first.isEmpty() && it.second.isEmpty() } }
+    }
+
     protected fun label(value: String, size: Int = 15, color: Int = R.color.muted, bold: Boolean = false) =
         add(TextView(this).apply {
             text = value
