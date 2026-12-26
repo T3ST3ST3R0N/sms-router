@@ -19,6 +19,10 @@ Forward selected SMS from Android 8 or later to your server, Telegram, ntfy, Dis
 - Android 15 and later can hide codes in notifications. Android 17 can delay some verification SMS. **Skip one-time codes** is a guess. To keep codes private, exclude their senders from every forwarding rule and check notification rules too. For bank SMS forwarding, turn this switch off on the specific bank rule so it does not skip genuine notices. This can forward bank codes too.
 - The default webhook sends a JSON POST such as `{"text":"Parcel ready"}`. Any 2xx counts as delivered by default. Return 404 for a wrong path. A 200 there hides mistakes. A message can arrive twice. Use `{"id":"{{id}}","text":"{{text}}"}` and ignore repeated IDs on the server. Retries keep the ID. Separate detections can have different IDs.
 
+## Size and background use
+
+The unsigned release APK is about 219 KB. On an Android 14 emulator (x86_64, debug build, screen off, 20 second samples), the app used about 36 MB of memory (PSS) after its screen was opened and left, and about 37 MB with Always running on. Before its screen was opened it used about 20 MB. No wake-up alarms or jobs ran during the samples. One check of the SMS inbox is scheduled every hour, and Android may delay it. Real phones will differ and have not been measured yet. See [the script](scripts/measure.sh).
+
 ## Privacy and updates
 
 The app contacts configured destinations, proxies and the optional heartbeat server. Only tapping **Settings > Check for updates** asks `api.github.com` for the latest stable release. GitHub sees the connection IP. Open `github.com` yourself from the result to download an update. Install it over the old version. The app never downloads or installs updates.
