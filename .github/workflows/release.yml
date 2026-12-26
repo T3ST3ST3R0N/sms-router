@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  emulator:
+    uses: ./.github/workflows/emulator.yml
+
+  build:
+    needs: [ci, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: ./gradlew --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/sign.sh
+            /release-certificate.sha256
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned
+          path: unsigned
+      - name: Read versionCode from the last published APK, including pre-releases
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          last=$(jq -ce 'add | map(select(.draft == false)) | max_by(.published_at) // {}' "$RUNNER_TEMP/releases.json")
+          code=0
+          if [[ $last != '{}' ]]; then
+            asset=$(jq -r '.assets[] | select(.name == "sms-router.apk") | .id' <<< "$last")
+            [[ $asset =~ ^[0-9]+$ ]] || { echo "Cannot check versionCode: missing previous APK" >&2; exit 1; }
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/previous.apk"
+            verified=$(apksigner verify --print-certs "$RUNNER_TEMP/previous.apk")
+            actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$verified")
+            [[ $actual == "$(<release-certificate.sha256)" ]] || { echo "Wrong previous certificate" >&2; exit 1; }
+            badging=$(aapt2 dump badging "$RUNNER_TEMP/previous.apk")
+            code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")
+            [[ $code =~ ^[1-9][0-9]*$ ]] || { echo "Cannot read previous versionCode" >&2; exit 1; }
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Sign and verify
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          PREVIOUS: ${{ steps.previous.outputs.code }}
+        run: scripts/sign.sh unsigned/app-release-unsigned.apk "$GITHUB_REF_NAME" "$PREVIOUS" release-certificate.sha256 signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: |
+            signed/sms-router.apk
+            signed/sms-router.apk.sha256
+          if-no-files-found: error
+
+  draft:
+    needs: sign
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signed
+      - run: sha256sum --check sms-router.apk.sha256
+      - name: Create draft for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --title "SMS Router $GITHUB_REF_NAME" --generate-notes \
+            sms-router.apk sms-router.apk.sha256

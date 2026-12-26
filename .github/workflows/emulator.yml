@@ -1,6 +1,7 @@
 name: Emulator
 
 on:
+  workflow_call:
   push:
     branches: ["**"]
     paths-ignore: ["docs/**", "**.md"]
@@ -11,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: Emulator-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,8 +20,8 @@ jobs:
     name: Android API ${{ matrix.api }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The app does not target API 37 yet, so a failure there is only a warning.
-    continue-on-error: ${{ matrix.api == '37.0' }}
+    # API 37 remains advisory on branches. Every API must pass for a release.
+    continue-on-error: ${{ matrix.api == '37.0' && github.ref_type != 'tag' }}
     strategy:
       fail-fast: false
       matrix:
