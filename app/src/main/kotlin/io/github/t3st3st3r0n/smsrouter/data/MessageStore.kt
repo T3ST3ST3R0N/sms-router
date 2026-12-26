@@ -155,6 +155,9 @@ class MessageStore(private val db: Db) {
         d.queryAll("SELECT $MESSAGE FROM messages m WHERE evaluated = 0 ORDER BY received_at, rowid") { message(it, 0) }
     }
 
+    /** How long to wait before checking the rules of [unevaluated] again, or null if there are none. */
+    internal fun evaluationDelay(): Long? = if (unevaluated().isEmpty()) null else 60000
+
     internal class RuleRetry(val ruleId: String, val zone: String, val attempts: Int)
 
     internal fun ruleRetries(): Map<String, List<RuleRetry>> = db.read { t ->
