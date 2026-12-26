@@ -6,6 +6,7 @@ import io.github.t3st3st3r0n.smsrouter.core.InboxRow
 import io.github.t3st3st3r0n.smsrouter.core.Message
 import io.github.t3st3st3r0n.smsrouter.core.Outcome
 import io.github.t3st3st3r0n.smsrouter.core.RetryPolicy
+import io.github.t3st3st3r0n.smsrouter.core.Rule
 import io.github.t3st3st3r0n.smsrouter.core.RuleResult
 import io.github.t3st3st3r0n.smsrouter.core.Seen
 import io.github.t3st3st3r0n.smsrouter.core.SeenMatcher
@@ -155,6 +156,23 @@ class MessageStore(private val db: Db) {
         d.queryAll("SELECT $MESSAGE FROM messages m WHERE evaluated = 0 ORDER BY received_at, rowid") { message(it, 0) }
     }
 
+    /**
+     * How long to wait before checking the rules of [unevaluated] again, or null if there are none. Messages that only
+     * wait for failed rules wait for the 10 minutes in which SafeRegex refuses a slow pattern: sooner is useless.
+     */
+    internal fun evaluationDelay(): Long? = db.read { d ->
+        d.queryAll(
+            """SELECT COUNT(*), COALESCE(SUM(id NOT IN (SELECT message_id FROM rule_retry)), 0)
+                FROM messages WHERE evaluated = 0""",
+        ) {
+            when {
+                it.getInt(0) == 0 -> null
+                it.getInt(1) > 0 -> 60000L
+                else -> 600000L
+            }
+        }.single()
+    }
+
     internal class RuleRetry(val ruleId: String, val zone: String, val attempts: Int)
 
     internal fun ruleRetries(): Map<String, List<RuleRetry>> = db.read { t ->
@@ -166,6 +184,9 @@ class MessageStore(private val db: Db) {
     /**
      * Adds a delivery for each destination of the rules that matched, and a log line for each rule that skipped a code
      * or failed. Erase only when no delivery or rule retry needs the message. [zone] is the one the rules were evaluated with.
+     *
+     * A rule that failed [MAX_RULE_ATTEMPTS] times is not checked again, because each try can leave a stuck thread.
+     * Its deliveries are stored as failed with the result [RULE], so the text stays and the user can send it.
      *
      * Does nothing if this message was already finished, so it can be repeated after a crash.
      */
@@ -191,16 +212,20 @@ class MessageStore(private val db: Db) {
                     }
                     Outcome.SKIPPED_CODE -> addLog(t, now, LogLine.SKIPPED_CODE, sender, r.rule.name, null)
                     Outcome.ERROR -> {
-                        needsRetry = true
                         val prior = pending[r.rule.id]
                         if (prior == null) {
                             addLog(t, now, LogLine.ERROR, sender, "${r.rule.name}: ${r.trace.lastOrNull()?.error.orEmpty()}", null)
                         }
                         val attempts = (prior ?: 0) + if (r.trace.any { it.refused }) 0 else 1
-                        t.change(
-                            "INSERT INTO rule_retry (message_id, rule_id, zone, attempts) VALUES (?, ?, ?, ?)",
-                            messageId, r.rule.id, zone.id, attempts,
-                        )
+                        if (attempts >= MAX_RULE_ATTEMPTS) {
+                            failRule(t, now, messageId, r.rule, zone)
+                        } else {
+                            needsRetry = true
+                            t.change(
+                                "INSERT INTO rule_retry (message_id, rule_id, zone, attempts) VALUES (?, ?, ?, ?)",
+                                messageId, r.rule.id, zone.id, attempts,
+                            )
+                        }
                     }
                     Outcome.NOT_MATCHED, Outcome.NOT_REACHED -> Unit
                 }
@@ -210,6 +235,18 @@ class MessageStore(private val db: Db) {
             deleteUnneeded(t)
         }
         if (erased) db.eraseOldPages()
+    }
+
+    private fun failRule(t: SQLiteDatabase, now: Long, messageId: String, rule: Rule, zone: ZoneId) {
+        for (destinationId in rule.destinationIds.distinct()) {
+            t.change(
+                """INSERT INTO deliveries (message_id, rule_id, text_template, destination_id, zone, state,
+                    created_at, waiting_since, last_result) VALUES (?, ?, ?, ?, ?, 'FAILED', ?, ?, ?)""",
+                messageId, rule.id, rule.textTemplate, destinationId, zone.id, now, now, RULE,
+            )
+            val id = t.queryAll("SELECT last_insert_rowid()") { it.getLong(0) }.single()
+            addDeliveryLog(t, now, LogLine.FAILED, RULE, id)
+        }
     }
 
     /**
@@ -382,6 +419,9 @@ class MessageStore(private val db: Db) {
     private fun Cursor.longOrNull(i: Int): Long? = if (isNull(i)) null else getLong(i)
 
     internal companion object {
+        /** The result of a delivery whose rule could not be checked. */
+        const val RULE = "RULE"
+        private const val MAX_RULE_ATTEMPTS = 3
         private const val MAX_LOG_LINES = 2000
         private const val MIN_SEEN = 1000
         private const val SENT = "sent"

@@ -39,11 +39,8 @@ object Pipeline {
             synchronized(this) {
                 val now = System.currentTimeMillis()
                 val next = app.messages.nextAt(now)
-                val pending = app.messages.unevaluated().isNotEmpty()
-                val delay = next?.let { (it - now).coerceAtLeast(0) }
-                if (!fromJob || pending || delay != null) {
-                    SendJob.schedule(app, if (pending) minOf(delay ?: 60000, 60000) else delay)
-                }
+                val delay = listOfNotNull(next?.let { (it - now).coerceAtLeast(0) }, app.messages.evaluationDelay()).minOrNull()
+                if (!fromJob || delay != null) SendJob.schedule(app, delay)
             }
             result
         }, worker)

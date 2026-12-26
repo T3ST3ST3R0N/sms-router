@@ -279,4 +279,45 @@ class PipelineTest {
         assertEquals(1, runner.run().sent)
         assertTrue(store.unevaluated().isEmpty())
     }
+
+    @Test fun ruleThatKeepsFailingBecomesAVisibleFailure() {
+        config.saveRule(rule.copy(condition = Condition.Body(TextOp.REGEX, "[")))
+        repeat(2) { runner.run() }
+        assertEquals("two failures can still recover", 1, store.unevaluated().size)
+        repeat(2) { runner.run() }
+        assertTrue("retried without end", store.unevaluated().isEmpty())
+        assertTrue(store.ruleRetries().isEmpty())
+        assertEquals(1, store.counts().failed)
+        assertEquals(0, calls.get())
+        val line = store.log(10).single { it.kind == LogLine.FAILED }
+        assertEquals("RULE", line.detail)
+
+        var body = ""
+        respond = { body = String(it.body!!); answer(200) }
+        store.sendAgain(line.deliveryId!!)
+        assertEquals(RunSummary(1, 0, 0), runner.run())
+        assertTrue("the text must survive", body.contains("sample 1"))
+    }
+
+    @Test fun refusedMessageNeverUsesUpItsAttempts() {
+        repeat(5) {
+            runner.evaluate { _, _ ->
+                listOf(RuleResult(rule, Outcome.ERROR, listOf(Trace(rule.condition, false, "Regex took too long", refused = true))))
+            }
+        }
+        assertEquals(1, store.unevaluated().size)
+        assertEquals(0, store.counts().failed)
+        assertEquals(1, runner.run().sent)
+    }
+
+    @Test fun failedRuleWaitsForTheCooldownButNewMessagesDoNot() {
+        runner.evaluate { _, _ ->
+            listOf(RuleResult(rule, Outcome.ERROR, listOf(Trace(rule.condition, false, "Regex took too long"))))
+        }
+        assertEquals(600000L, store.evaluationDelay())
+        add(2)
+        assertEquals(60000L, store.evaluationDelay())
+        runner.run()
+        assertNull(store.evaluationDelay())
+    }
 }
