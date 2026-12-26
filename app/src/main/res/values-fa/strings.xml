@@ -5,4 +5,20 @@
     <string name="running">همیشه فعال</string>
     <string name="problems">مشکلات</string>
     <string name="running_info">در حال بررسی تغییرات شبکه. برای مدیریت این اعلان ضربه بزنید.</string>
+    <string name="sms_permission">برای دریافت و بازیابی پیامک‌ها، دسترسی پیامک را بدهید.</string>
+    <string name="battery_limits">محدودیت باتری ممکن است ارسال را به تأخیر بیندازد. مصرف باتری را نامحدود کنید.</string>
+    <string name="open_reminder">برای فعال ماندن برنامه هنگام محدودیت باتری، SMS Router را باز کنید.</string>
+    <string name="check_clock">تأیید گواهی انجام نشد. تاریخ و ساعت گوشی و گواهی سرور را بررسی کنید.</string>
+    <string name="bad_request">ساخت درخواست ممکن نیست. الگو و تنظیمات مقصد را بررسی کنید.</string>
+    <string name="stuck">یک ارسال ۳۰ دقیقه در انتظار است. شبکه و مقصد را بررسی کنید.</string>
+    <string name="delivery_deleted">مقصد حذف شد. پیام‌های ارسال‌نشده در فهرست ارسال‌های ناموفق می‌مانند.</string>
+    <string name="final_failure">ارسال ناموفق بود. پیش از ارسال دوباره، گزارش را بررسی کنید.</string>
+    <string name="rule_error">بررسی یک قانون ممکن نشد. پیام نگه داشته شد.</string>
+    <string name="no_sms">در دوره انتخابی هیچ پیامکی دریافت نشد.</string>
+    <string name="lost_destination">یک مقصد ناقص یا قفل است. مشخصات آن را دوباره وارد کنید. پیام‌ها در انتظارند.</string>
+    <string name="service_refused">اندروید نتوانست سرویس همیشه فعال را راه‌اندازی کند. برنامه را باز کنید و دوباره تلاش کنید.</string>
+    <string name="listener_access">برای قوانین اعلان، دسترسی به اعلان‌ها را بدهید.</string>
+    <string name="damage">پایگاه داده در %1$s آسیب دید. تعداد نسخه‌های قدیمی جایگزین‌شده: %2$d. قوانین و مقصدها را بررسی کنید.</string>
+    <string name="cleanup_problem">حذف پیام‌های ارسال‌شده قدیمی ممکن نشد. فضای ذخیره‌سازی را بررسی کنید.</string>
+    <string name="heartbeat_lost">نشانی اعلام فعالیت خوانده نمی‌شود. آن را دوباره وارد کنید.</string>
 </resources>

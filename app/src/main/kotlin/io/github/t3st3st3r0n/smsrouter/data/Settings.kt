@@ -52,6 +52,20 @@ object Settings {
         get() = prefs.getInt("heartbeatMinutes", 0)
         set(v) = save("heartbeatMinutes", v)
 
+    var heartbeatAddress: String?
+        get() = prefs.getString("heartbeatAddress", null)?.let {
+            runCatching { Secrets().open(java.util.Base64.getDecoder().decode(it)) }.getOrNull()
+        }
+        set(v) = save("heartbeatAddress", v?.let { java.util.Base64.getEncoder().encodeToString(Secrets().seal(it)) })
+
+    var cleanupFailed: Boolean
+        get() = prefs.getBoolean("cleanupFailed", false)
+        set(v) = save("cleanupFailed", v)
+
+    var lastOpenedAt: Long
+        get() = prefs.getLong("lastOpenedAt", 0)
+        set(v) = save("lastOpenedAt", v)
+
     /** The newest version found by the last check for updates, or an empty text. */
     var updateSeen: String
         get() = prefs.getString("updateSeen", null).orEmpty()
@@ -99,7 +113,7 @@ object Settings {
 
     private const val DECEMBER_2026 = 1_796_083_200_000
 
-    private fun save(key: String, v: Any) {
+    private fun save(key: String, v: Any?) {
         val old = prefs.all[key]
         if (put(key, v).commit()) return
         // Android keeps the new value in memory, where it would look saved.

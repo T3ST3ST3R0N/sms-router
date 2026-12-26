@@ -5,4 +5,20 @@
     <string name="running">Always running</string>
     <string name="problems">Problems</string>
     <string name="running_info">Watching for network changes. Tap to manage this notification.</string>
+    <string name="sms_permission">Allow SMS access to receive and recover messages.</string>
+    <string name="battery_limits">Battery limits may delay forwarding. Allow unrestricted battery use.</string>
+    <string name="open_reminder">Open SMS Router to keep it active while battery limits are on.</string>
+    <string name="check_clock">Certificate verification failed. Check the phone date and time and the server certificate.</string>
+    <string name="bad_request">Cannot build the request. Check the template and destination settings.</string>
+    <string name="stuck">A delivery has waited 30 minutes. Check the network and destination.</string>
+    <string name="delivery_deleted">The destination was deleted. Unsent messages are kept as failed deliveries.</string>
+    <string name="final_failure">Delivery failed. Check the log before sending again.</string>
+    <string name="rule_error">A rule could not be checked. The message has been kept.</string>
+    <string name="no_sms">No SMS received during the selected period.</string>
+    <string name="lost_destination">A destination is incomplete or locked. Enter its details again. Messages are waiting.</string>
+    <string name="service_refused">Android could not start the always running service. Open the app and try again.</string>
+    <string name="listener_access">Allow notification access for notification rules.</string>
+    <string name="damage">Database damage on %1$s. Older copies replaced: %2$d. Check rules and destinations.</string>
+    <string name="cleanup_problem">Could not remove expired sent messages. Check available storage.</string>
+    <string name="heartbeat_lost">Enter the heartbeat address again. It cannot be read.</string>
 </resources>

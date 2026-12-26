@@ -285,6 +285,11 @@ class MessageStore(private val db: Db) {
         ) { it.longOrNull(0) }.single()
     }
 
+    internal fun results(state: State): Set<String> = db.read { d ->
+        d.queryAll("SELECT DISTINCT last_result FROM deliveries WHERE state = ? AND last_result IS NOT NULL",
+            state.name) { it.getString(0) }.toSet()
+    }
+
     fun counts(): Counts = db.read { d ->
         d.queryAll(
             """SELECT (SELECT COUNT(*) FROM deliveries WHERE state = 'WAITING'),
