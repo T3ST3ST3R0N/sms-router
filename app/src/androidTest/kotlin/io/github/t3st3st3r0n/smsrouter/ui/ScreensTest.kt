@@ -367,6 +367,37 @@ class ScreensTest {
         }
     }
 
+    @Test fun waitingAndLockedDestinationsTakePriorityOverIdleOnes() {
+        val targets = (1..5).map { d.copy(id = "sample$it", name = "Sample $it") } + d
+        app.config.replaceAll(Config(targets, listOf(rule)))
+        delivery()
+        val id = app.messages.due(System.currentTimeMillis()).single().id
+        app.messages.markRetry(id, System.currentTimeMillis() + 300000, "OFFLINE")
+        app.db.transaction { it.execSQL("UPDATE destinations SET sealed = x'00' WHERE id = 'sample5'") }
+        open(HomeActivity::class.java)
+        assertTrue(ui { view("review-sample5").isShown && view("allDestinations").isClickable })
+        assertTrue("waiting" in text("detail-sample").lowercase())
+        assertTrue(ui { view("branch-sample5").top < view("branch-sample").top })
+        open(LogActivity::class.java)
+        ui {
+            assertNull(screen.window.decorView.findViewWithTag<View>("retry0"))
+            assertNull(screen.window.decorView.findViewWithTag<View>("discard0"))
+        }
+    }
+
+    @Test fun removingAConditionCountsAsAnUnsavedEdit() {
+        seed()
+        open(RuleEditActivity::class.java, rule.id)
+        assertTrue("parcel" in text("condition0"))
+        click("remove0")
+        assertTrue("1555" in text("condition0"))
+        click("back")
+        assertNotNull(dialog())
+        accept()
+        await { ui { screen.isFinishing } }
+        assertEquals(group, app.config.rules().single().condition)
+    }
+
     @Test fun ruleSwitchPersistsBothWaysAndChecksBeforeEnabling() {
         seed()
         open(RulesActivity::class.java)
