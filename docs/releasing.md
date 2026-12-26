@@ -6,7 +6,10 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
 
 1. On a trusted computer, open a fresh Bash terminal outside the checkout. Save a long random ASCII password in a password manager. Type it only into hidden prompts. Keep the same password for the key and its container. Use the fixed alias `router`. The certificate name will be public.
 
+   Copy each block as a whole, with its outer brackets. They keep later lines out of the password prompt and keep the terminal open if a step fails.
+
    ```bash
+   (
    set -euo pipefail
    umask 077
    mkdir -m 700 "$HOME/sms-router-signing"
@@ -14,20 +17,28 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
    keytool -genkeypair -storetype PKCS12 -keystore router.p12 \
      -alias router -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=SMS Router"
    keytool -exportcert -alias router -keystore router.p12 | sha256sum | cut -d' ' -f1 > certificate.sha256
+   echo "Key created"
+   )
    ```
 
-2. Mount two separate encrypted drives. Substitute their actual mount points. Store them in separate safe places outside GitHub. Keep recovery access to the password separately. Test each backup before disconnecting it. Enter the password when asked. Both comparisons must succeed. The certificate request tests that the private key works and is discarded.
+2. Mount two separate encrypted drives. Substitute their actual mount points. Store them in separate safe places outside GitHub. Keep recovery access to the password separately. Test each backup before disconnecting it. Enter the password when asked. Continue only after you see `Backup on ... works` for both. The certificate request tests that the private key works and is discarded.
 
    ```bash
+   (
+   set -euo pipefail
+   umask 077
+   cd "$HOME/sms-router-signing"
    for drive in /media/backup1 /media/backup2; do
-     mountpoint -q "$drive"
+     mountpoint -q "$drive" || { echo "$drive is not a mounted drive"; exit 1; }
      cp -i router.p12 "$drive/router.p12"
      sync
      cmp router.p12 "$drive/router.p12"
      keytool -certreq -alias router -keystore "$drive/router.p12" >/dev/null
      keytool -exportcert -alias router -keystore "$drive/router.p12" |
        sha256sum | cut -d' ' -f1 | cmp certificate.sha256 -
+     echo "Backup on $drive works"
    done
+   )
    ```
 
    Losing all copies or the password means you cannot update existing installs with this key. Uninstalling erases local data including unsent messages. Anyone with the key and password can sign a malicious update. If compromise is suspected, stop releases, remove signing secrets, secure accounts, warn users and plan a trusted migration. Changing the password cannot revoke a stolen copy.
@@ -47,7 +58,11 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
 
    ```bash
    base64 -w0 "$HOME/sms-router-signing/router.p12" | wl-copy
-   # After saving the secret
+   ```
+
+   After saving the secret:
+
+   ```bash
    wl-copy --clear
    ```
 
@@ -58,12 +73,17 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
 2. Only when ready to start signing, tag the exact reviewed commit. Run one release at a time. Stop if the commit, version or fingerprint differs.
 
    ```bash
+   (
    set -euo pipefail
    git fetch origin main
    git log -1 --oneline origin/main
    git show origin/main:app/build.gradle.kts | grep -E 'version(Name|Code)'
    git show origin/main:release-certificate.sha256 | cmp "$HOME/sms-router-signing/certificate.sha256" -
+   echo "Fingerprint matches"
+   )
    ```
+
+   Continue only after `Fingerprint matches`.
 
    ```bash
    tag=v0.9.0

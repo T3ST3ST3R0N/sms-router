@@ -7,15 +7,22 @@ seconds=${SAMPLE_SECONDS:-60}
 [[ $seconds =~ ^[1-9][0-9]*$ ]]
 [[ $(adb get-serialno) == emulator-* ]]
 [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 34 ]]
-echo "Emulator API 34 $(adb shell getprop ro.product.cpu.abi), debug, idle after upgrade"
+echo "Emulator API 34 $(adb shell getprop ro.product.cpu.abi), debug, screen off, after the app was opened and left"
 echo "Unsigned release bytes: d27e321 $(stat -c %s "previous/$apk"), current $(stat -c %s "$apk")"
 uid=$(adb shell pm list packages -U "$app" | tr -d '\r' | awk -v p="package:$app" '$1==p {sub(/^uid:/,"",$2); print $2}')
 [[ $uid =~ ^[0-9]+$ ]]
 trap 'adb shell dumpsys battery reset; adb shell am broadcast -n "$app/.DebugReceiver" --ez keepAlive false' EXIT
 adb shell dumpsys battery unplug
-adb shell input keyevent KEYCODE_SLEEP
 for enabled in false true; do
+    # Android 12 and later refuse to start the service from the background, so open the app as a
+    # user would. Both modes do the same, otherwise the memory numbers cannot be compared.
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    adb shell am start -W -n "$app/.ui.HomeActivity"
     adb shell am broadcast -n "$app/.DebugReceiver" --ez keepAlive "$enabled"
+    sleep 5
+    adb shell input keyevent KEYCODE_HOME
+    adb shell input keyevent KEYCODE_SLEEP
     sleep 10
     foreground=false
     if adb shell dumpsys activity services "$app/.send.KeepAliveService" | grep 'isForeground=true' >/dev/null; then
@@ -38,7 +45,8 @@ for enabled in false true; do
         END {
             if (!battery || !sec) { print "No battery statistics"; exit 1 }
             printf "%d s observed: wakeup alarms %d, jobs %d\n", sec, alarms, jobs
-            printf "Linear extrapolation per day: wakeup alarms %.2f, jobs %.2f (short samples miss periodic work)\n",
-                alarms*86400/sec, jobs*86400/sec
         }' <<< "$stats"
 done
+# A short sample misses hourly work, so show what Android has registered instead of extrapolating.
+echo "Registered jobs and their periods:"
+adb shell dumpsys jobscheduler "$app" | tr -d '\r' | grep -E "^ +JOB #.*$app|PERIODIC: interval" | sort | uniq -c
