@@ -307,6 +307,118 @@ class ScreensTest {
         assertTrue(ui { view("retry0").isShown && view("discard0").isShown })
     }
 
+    private fun shown(view: View = screen.window.decorView): List<TextView> = when {
+        view.visibility != View.VISIBLE -> emptyList()
+        view is TextView -> listOf(view)
+        view is ViewGroup -> (0 until view.childCount).flatMap { shown(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun texts() = ui { shown().map { it.text.toString() } }
+
+    /** Beside a Persian zero, which is a dot, a middle dot reads as one more zero: 400 becomes 4000. */
+    @Test fun noDotsBesidePersianNumbersAndNoLatinCommas() {
+        twoBranches()
+        delivery(true)
+        Screen.overrideConfig = Configuration().apply { setLocale(Locale("fa")) }
+        for (type in listOf(HomeActivity::class.java, DestinationsActivity::class.java, LogActivity::class.java,
+            RulesActivity::class.java)) {
+            open(type)
+            if (type == LogActivity::class.java) click("history0")
+            for (text in texts()) {
+                assertFalse("${type.simpleName}: $text", "\u00b7" in text)
+                assertFalse("${type.simpleName}: $text", ", " in text)
+            }
+        }
+        open(HomeActivity::class.java)
+        assertTrue(text("detail-sample"), "پاسخ سرور ۴۰۰" in text("detail-sample"))
+    }
+
+    @Test fun aDeliveredMessageIsNotAlsoShownAsWaiting() {
+        seed()
+        delivery()
+        val id = app.messages.due(System.currentTimeMillis()).single().id
+        app.messages.markRetry(id, System.currentTimeMillis(), "OFFLINE")
+        app.messages.markSent(id, "200")
+        for (type in listOf(HomeActivity::class.java, LogActivity::class.java)) {
+            open(type)
+            assertEquals(type.simpleName, 1, texts().count { "+15550100" in it })
+            assertTrue(type.simpleName, texts().none { screen.getString(R.string.waiting) in it })
+        }
+        // The failed attempt is still there for who looks for it.
+        click("attempts0")
+        assertTrue(texts().any { screen.getString(R.string.waiting) in it })
+    }
+
+    @Test fun reviewOfADeletedDestinationOpensItsFailuresNotANewForm() {
+        seed()
+        delivery(true)
+        val other = d.copy(id = "backup", name = "Backup")
+        app.config.replaceAll(Config(listOf(other), listOf(rule.copy(destinationIds = listOf(other.id)))))
+        open(HomeActivity::class.java)
+        val home = screen
+        val monitor = inst.addMonitor(LogActivity::class.java.name, null, false)
+        try {
+            click("review-sample")
+            screen = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 10000)) { "The log did not open" } as Screen
+            await { ui { screen.ready } }
+            assertTrue(ui { view("discard0").isShown })
+        } finally {
+            inst.removeMonitor(monitor)
+            close()
+            screen = home
+        }
+    }
+
+    @Test fun homeShowsTheDayOfAnOlderMessage() {
+        seed()
+        delivery(true)
+        val old = System.currentTimeMillis() - 3 * 86400000L
+        app.db.transaction { it.execSQL("UPDATE log SET at = $old") }
+        open(HomeActivity::class.java)
+        val day = java.text.SimpleDateFormat("d MMM", Locale.ENGLISH).format(java.util.Date(old))
+        assertTrue(texts().toString(), texts().any { it.startsWith(day) })
+    }
+
+    @Test fun anAdviceAboutTheBatteryIsNotCalledAProblem() {
+        twoBranches()
+        open(HomeActivity::class.java)
+        val state = Health.check(app, System.currentTimeMillis())
+        org.junit.Assume.assumeTrue(state.troubles.keys == setOf(Trouble.BATTERY_LIMITS))
+        assertEquals(screen.getString(R.string.working), text("status"))
+        assertTrue(screen.getString(R.string.problems) !in texts())
+        assertTrue(ui { view("battery").isShown })
+    }
+
+    @Test fun theBottomBarReachesTheEdgeOfTheScreen() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30)
+        open(HomeActivity::class.java)
+        ui {
+            val root = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+            root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, 60, 0, 90))
+                .build())
+            root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 1080, 2340)
+            val bar = root.getChildAt(1)
+            assertEquals("a strip in the color of the header stays below the bar", 2340, bar.bottom)
+            val home = android.graphics.Rect()
+            view("home").getDrawingRect(home)
+            root.offsetDescendantRectToMyCoords(view("home"), home)
+            assertTrue("the bar is under the system buttons", home.bottom <= 2340 - 90)
+        }
+    }
+
+    @Test fun latinNamesStartOnTheRightInPersian() {
+        seed()
+        Screen.overrideConfig = Configuration().apply { setLocale(Locale("fa")) }
+        open(RuleEditActivity::class.java, rule.id)
+        for (tag in listOf("name", "target0")) ui {
+            assertEquals(tag, View.TEXT_ALIGNMENT_VIEW_START, view(tag).textAlignment)
+        }
+    }
+
     @Test fun failedDeliveryShowsWhoSentIt() {
         seed()
         delivery(true)
@@ -540,6 +652,8 @@ class ScreensTest {
                     }
                 }
             }
+            // Fields scroll to their text right before drawing.
+            root.viewTreeObserver.dispatchOnPreDraw()
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
             if (narrow && screen is RuleEditActivity) {
                 val keyboard = 700
