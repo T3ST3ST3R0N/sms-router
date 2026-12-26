@@ -92,6 +92,7 @@ class SettingsActivity : Screen() {
         }
         status = label("").apply {
             tag = "updateStatus"
+            setPadding(0, 0, 0, dp(10))
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
