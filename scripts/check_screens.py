@@ -13,5 +13,8 @@ if len(sys.argv) > 1:
                 for language in ("en", "fa") for mode in ("light", "dark")
                 for name in ("Home", "Rules", "RuleEdit", "Group", "RuleTest", "Destinations",
                              "DestinationEdit", "Log", "Settings")}
+    expected |= {f"{language}-{mode}-{state}.png"
+                 for language in ("en", "fa") for mode in ("light", "dark")
+                 for state in ("FirstStart", "Working", "Phone-HomeActivity", "320-HomeActivity", "320-RuleEditActivity")}
     assert not expected - names, sorted(expected - names)
     print(f"Verified {len(expected)} screen captures")

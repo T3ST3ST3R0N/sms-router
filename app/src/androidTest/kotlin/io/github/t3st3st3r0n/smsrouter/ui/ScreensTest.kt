@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.os.ParcelFileDescriptor
 import android.text.method.PasswordTransformationMethod
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,7 +92,7 @@ class ScreensTest {
         inst.waitForIdleSync()
     }
 
-    private fun view(tag: String) = requireNotNull(screen.page.findViewWithTag<View>(tag)) { "Missing $tag" }
+    private fun view(tag: String) = requireNotNull(screen.window.decorView.findViewWithTag<View>(tag)) { "Missing $tag" }
     private fun click(tag: String) = ui { assertTrue(view(tag).performClick()) }
     private fun type(tag: String, text: String) = ui { (view(tag) as EditText).setText(text) }
     private fun text(tag: String) = ui { (view(tag) as TextView).text.toString() }
@@ -329,19 +330,205 @@ class ScreensTest {
         for (name in names) assertTrue(name.name, fa.getString(name.getInt(null)).isNotBlank())
     }
 
-    @Test fun layoutIsRightToLeftInPersian() {
+    private val screens = listOf(HomeActivity::class.java, RulesActivity::class.java, RuleEditActivity::class.java,
+            GroupActivity::class.java, RuleTestActivity::class.java, DestinationsActivity::class.java,
+            DestinationEditActivity::class.java, LogActivity::class.java, SettingsActivity::class.java)
+
+    @Test fun firstStartOffersTheNextStep() {
+        open(HomeActivity::class.java)
+        assertEquals(screen.getString(R.string.add_destination), text("setup"))
+        assertTrue(ui { view("setup").isShown && view("setup").isClickable })
+        app.config.saveDestination(d)
+        open(HomeActivity::class.java)
+        assertEquals(screen.getString(R.string.add_rule), text("setup"))
+    }
+
+    private fun twoBranches() {
+        val other = d.copy(id = "backup", name = "Backup")
+        app.config.replaceAll(Config(listOf(other, d), listOf(rule.copy(destinationIds = listOf(other.id, d.id)))))
+    }
+
+    @Test fun failureOnlyMarksItsOwnBranch() {
+        twoBranches()
+        delivery(true)
+        open(HomeActivity::class.java)
+        assertEquals("Review", text("review-sample"))
+        assertEquals("Test", text("test-backup"))
+        assertTrue("400" in text("detail-sample"))
+        assertFalse("400" in text("detail-backup"))
+        ui {
+            val first = view("branch-sample")
+            val second = view("branch-backup")
+            assertSame(first.parent, second.parent)
+            assertSame(first.parent, view("route-rules").parent)
+            assertTrue(first.top < second.top)
+            assertSame(view("review-sample"), first.findViewWithTag<View>("review-sample"))
+            assertSame(view("test-backup"), second.findViewWithTag<View>("test-backup"))
+        }
+    }
+
+    @Test fun ruleSwitchPersistsBothWaysAndChecksBeforeEnabling() {
         seed()
+        open(RulesActivity::class.java)
+        fun checked() = ui { (view("switch0") as CompoundButton).isChecked }
+        assertTrue(checked())
+        click("switch0")
+        await { !app.config.rules().single().enabled && ui { screen.ready } }
+        assertFalse(checked())
+        click("switch0")
+        await { app.config.rules().single().enabled && ui { screen.ready } }
+        assertTrue(checked())
+        app.config.saveRule(rule.copy(enabled = false, destinationIds = listOf("gone")))
+        open(RulesActivity::class.java)
+        click("switch0")
+        await { text("error") == screen.getString(R.string.missing_destination) }
+        assertFalse(checked())
+        assertFalse(app.config.rules().single().enabled)
+    }
+
+    @Test fun leavingEditedScreensAsksBeforeThrowingAwayText() {
+        seed()
+        for ((activity, tag) in listOf(RuleEditActivity::class.java to "name",
+            DestinationEditActivity::class.java to "name", SettingsActivity::class.java to "days")) {
+            open(activity, if (activity == RuleEditActivity::class.java) rule.id else d.id)
+            type(tag, "42")
+            click("back")
+            assertNotNull(dialog())
+            assertFalse(ui { screen.isFinishing })
+            ui { screen.confirmation!!.getButton(-2).performClick() }
+            inst.waitForIdleSync()
+            assertEquals("42", text(tag))
+            ui { screen.onBackPressed() }
+            assertTrue(ui { screen.confirmation!!.isShowing })
+            accept()
+            await { ui { screen.isFinishing } }
+        }
+        assertEquals(rule, app.config.rules().single())
+        assertEquals(d.name, app.config.load().destinations.single().name)
+    }
+
+    @Test fun switchingTabsLeavesOnlyHomeBehindTheCurrentTab() {
+        open(HomeActivity::class.java)
+        val home = screen
+        try {
+            for ((key, type) in listOf("rules" to RulesActivity::class.java,
+                "destinations" to DestinationsActivity::class.java, "log" to LogActivity::class.java,
+                "rules" to RulesActivity::class.java)) {
+                val monitor = inst.addMonitor(type.name, null, false)
+                val previous = screen
+                try {
+                    click(key)
+                    screen = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 10000)) as Screen
+                } finally {
+                    inst.removeMonitor(monitor)
+                }
+                await { ui { screen.ready && screen.hasWindowFocus() } }
+                if (previous !== home) assertTrue(ui { previous.isFinishing || previous.isDestroyed })
+            }
+            ui { screen.onBackPressed() }
+            await { ui { home.hasWindowFocus() } }
+        } finally {
+            close()
+            screen = home
+        }
+    }
+
+    private fun checkFit(view: View, width: Int) {
+        if (view.visibility != View.VISIBLE) return
+        val title = "${screen.javaClass.simpleName} ${view.tag} ${(view as? TextView)?.text}"
+        assertTrue(title, view.left >= 0 && view.right <= width + 1)
+        if (view.isClickable && view !is ScrollView) {
+            val target = (48 * screen.resources.displayMetrics.density).toInt()
+            assertTrue("$title ${view.width} x ${view.height}", view.width >= target && view.height >= target)
+        }
+        if (view is TextView && view !is EditText && view.text.isNotEmpty()) {
+            val layout = requireNotNull(view.layout) { title }
+            assertTrue(title, layout.height <= view.height - view.compoundPaddingTop - view.compoundPaddingBottom + 1)
+            assertTrue(title, layout.getLineEnd(layout.lineCount - 1) == layout.text.length)
+            for (line in 0 until layout.lineCount) {
+                assertEquals(title, 0, layout.getEllipsisCount(line))
+                assertTrue(title, layout.getLineMax(line) <= view.width - view.compoundPaddingLeft - view.compoundPaddingRight + 2)
+            }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) checkFit(view.getChildAt(i), view.width)
+    }
+
+    private fun configure(language: String, mode: String, narrow: Boolean) {
+        Screen.overrideConfig = Configuration().apply {
+            setLocale(Locale(language))
+            uiMode = if (mode == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            densityDpi = 420
+            fontScale = if (narrow) 1.3f else 1f
+            screenWidthDp = if (narrow) 320 else 411
+        }
+    }
+
+    private fun capture(file: String, narrow: Boolean = false) {
+        val output = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "screens")
+        output.mkdirs()
+        val image = ui {
+            val root = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            assertEquals(420, screen.resources.displayMetrics.densityDpi)
+            val w = if (narrow) 840 else 1080
+            val h = if (narrow) 1680 else 2340
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, w, h)
+            assertEquals(w, root.width)
+            if (narrow) {
+                assertEquals(1.3f, screen.resources.configuration.fontScale, 0.001f)
+                checkFit(root, w)
+                if (screen is RuleEditActivity) {
+                    for (key in listOf("test", "save")) {
+                        val rect = android.graphics.Rect()
+                        view(key).getDrawingRect(rect)
+                        (root as ViewGroup).offsetDescendantRectToMyCoords(view(key), rect)
+                        assertTrue(key, rect.bottom <= h && rect.top > h / 2)
+                    }
+                }
+            }
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+        }
+        File(output, "$file.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        image.recycle()
+    }
+
+    @Test fun narrowPhoneAtLargeFontFitsBothLanguages() {
+        seed(d.copy(name = "Sample destination with a very long name 123456789012345678901234567890"))
+        delivery(true)
+        for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
+            configure(language, mode, true)
+            for (type in screens) {
+                open(type, if (type == DestinationEditActivity::class.java) d.id else rule.id)
+                capture("$language-$mode-320-${type.simpleName}", true)
+            }
+        }
+    }
+
+    @Test fun captureSetupAndWorkingHome() {
+        fun home(state: String) {
+            for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
+                configure(language, mode, false)
+                open(HomeActivity::class.java)
+                capture("$language-$mode-$state")
+            }
+        }
+        home("FirstStart")
+        twoBranches()
+        val m = TestStorage.sms("Sample receipt", System.currentTimeMillis() - 120000)
+        app.messages.acceptBroadcast(m)
+        app.messages.finishEvaluation(m.id, listOf(RuleResult(app.config.rules().single(), Outcome.MATCHED, emptyList())))
+        app.messages.due(System.currentTimeMillis()).forEach { app.messages.markSent(it.id, "200") }
+        home("Working")
+    }
+
+    @Test fun layoutIsRightToLeftInPersian() {
+        twoBranches()
         delivery(true)
         val output = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "screens")
         output.mkdirs()
-        val screens = listOf(HomeActivity::class.java, RulesActivity::class.java, RuleEditActivity::class.java,
-            GroupActivity::class.java, RuleTestActivity::class.java, DestinationsActivity::class.java,
-            DestinationEditActivity::class.java, LogActivity::class.java, SettingsActivity::class.java)
         for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
-            Screen.overrideConfig = Configuration().apply {
-                setLocale(Locale(language))
-                uiMode = if (mode == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-            }
+            configure(language, mode, false)
             for (type in screens) {
                 open(type, if (type == DestinationEditActivity::class.java) d.id else rule.id)
                 val image = ui {
@@ -354,6 +541,7 @@ class ScreensTest {
                 val path = File(output, "$language-$mode-${type.simpleName}.png")
                 path.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 image.recycle()
+                capture("$language-$mode-Phone-${type.simpleName}")
             }
         }
     }
