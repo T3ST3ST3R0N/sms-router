@@ -1,0 +1,231 @@
+package io.github.t3st3st3r0n.smsrouter.ui
+
+import android.app.job.JobScheduler
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.ParcelFileDescriptor
+import android.text.method.PasswordTransformationMethod
+import android.view.View
+import android.view.WindowManager
+import android.widget.*
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.t3st3st3r0n.smsrouter.App
+import io.github.t3st3st3r0n.smsrouter.R
+import io.github.t3st3st3r0n.smsrouter.core.*
+import io.github.t3st3st3r0n.smsrouter.data.*
+import io.github.t3st3st3r0n.smsrouter.send.*
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.FutureTask
+import org.junit.*
+import org.junit.Assert.*
+
+class ScreensTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val app = inst.targetContext.applicationContext as App
+    private val d = Presets.webhook("https://example.invalid/invented-path").copy(id = "sample", name = "Parcel updates")
+    private val group = Condition.Group(Condition.Mode.ALL, listOf(Condition.Body(TextOp.CONTAINS, "parcel"),
+        Condition.Sender(TextOp.CONTAINS, "1555")))
+    private val rule = Rule("r", "Delivery notices", true, Source.SMS, group, listOf(d.id))
+    private lateinit var screen: Screen
+
+    @Before fun arrange() {
+        for (permission in listOf("READ_SMS", "RECEIVE_SMS")) {
+            val fd = inst.uiAutomation.executeShellCommand("pm grant ${app.packageName} android.permission.$permission")
+            ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+        }
+        assertTrue(app.config.load().destinations.isEmpty())
+        Screen.overrideConfig = Configuration().apply { setLocale(Locale.ENGLISH) }
+    }
+
+    @After fun reset() {
+        close()
+        Screen.overrideConfig = null
+        app.getSystemService(JobScheduler::class.java)!!.cancelAll()
+        app.db.transaction { db ->
+            for (table in listOf("deliveries", "messages", "seen", "log", "latest", "destinations", "rules")) {
+                db.delete(table, null, null)
+            }
+        }
+        app.getSharedPreferences("settings", 0).edit().clear().commit()
+    }
+
+    private fun <T> ui(block: () -> T): T {
+        val task = FutureTask<T> { block() }
+        inst.runOnMainSync(task)
+        return task.get()
+    }
+
+    private fun close() {
+        if (::screen.isInitialized) ui { if (!screen.isFinishing) screen.finish() }
+        inst.waitForIdleSync()
+    }
+
+    private fun await(condition: () -> Boolean) {
+        repeat(200) {
+            if (condition()) return
+            Thread.sleep(50)
+        }
+        fail("Screen did not reach expected state")
+    }
+
+    private fun open(type: Class<out Screen>, id: String? = null) {
+        close()
+        val intent = Intent(app, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("id", id)
+        screen = inst.startActivitySync(intent) as Screen
+        await { ui { screen.ready && screen.page.width > 0 && !screen.page.isLayoutRequested } }
+        inst.waitForIdleSync()
+    }
+
+    private fun view(tag: String) = requireNotNull(screen.page.findViewWithTag<View>(tag)) { "Missing $tag" }
+    private fun click(tag: String) = ui { assertTrue(view(tag).performClick()) }
+    private fun type(tag: String, text: String) = ui { (view(tag) as EditText).setText(text) }
+    private fun text(tag: String) = ui { (view(tag) as TextView).text.toString() }
+    private fun dialog() = ui { screen.confirmation?.findViewById<TextView>(android.R.id.message)?.text?.toString() }
+    private fun accept() = ui { screen.confirmation!!.getButton(-1).performClick() }
+
+    private fun seed(target: Destination = d) = app.config.replaceAll(Config(listOf(target), listOf(rule)))
+    private fun delivery(failed: Boolean = false) {
+        val m = TestStorage.sms("Your parcel is ready", System.currentTimeMillis())
+        app.messages.acceptBroadcast(m)
+        app.messages.finishEvaluation(m.id, listOf(RuleResult(rule, Outcome.MATCHED, emptyList())))
+        val id = app.messages.due(System.currentTimeMillis()).single().id
+        if (failed) app.messages.markFailed(id, "400")
+    }
+
+    @Test fun createDestinationAndRuleThenHomeShowsWorking() {
+        open(DestinationEditActivity::class.java)
+        type("name", d.name)
+        type("url", d.url)
+        click("save")
+        await { app.config.load().destinations.size == 1 }
+        open(RuleEditActivity::class.java)
+        type("name", rule.name)
+        click("target0")
+        click("save")
+        await { app.config.rules().size == 1 }
+        assertEquals(Condition.Mode.ALL, (app.config.rules().single().condition as Condition.Group).mode)
+        open(HomeActivity::class.java)
+        assertEquals(screen.getString(R.string.working), text("status"))
+    }
+
+    @Test fun brokenRegexCannotBeSaved() {
+        seed()
+        open(GroupActivity::class.java, rule.id)
+        click("addBody")
+        ui { (view("op2") as Spinner).setSelection(TextOp.REGEX.ordinal) }
+        type("value2", "[")
+        click("save")
+        await { text("error") == screen.getString(R.string.bad_regex) }
+        assertFalse(screen.isFinishing)
+        assertEquals(rule, app.config.rules().single())
+    }
+
+    @Test fun plainHttpShowsWarning() {
+        open(DestinationEditActivity::class.java)
+        type("name", d.name)
+        type("url", "http://example.invalid/test")
+        click("save")
+        await { dialog() == screen.getString(R.string.http_warning) }
+        assertTrue(app.config.load().destinations.isEmpty())
+        accept()
+        await { app.config.load().destinations.size == 1 }
+    }
+
+    @Test fun testButtonShowsRealStatusAndAnswer() {
+        TinyServer().use { server ->
+            val response = server.serve { assertTrue(it.answer(202, text = "Sample accepted").contains("SMS Router test message")) }
+            open(DestinationEditActivity::class.java)
+            type("name", d.name)
+            type("url", server.url)
+            click("test")
+            await { dialog() != null }
+            accept()
+            response.verify()
+            await { "202" in text("answer") && "Sample accepted" in text("answer") }
+            assertTrue(app.config.load().destinations.isEmpty())
+        }
+    }
+
+    @Test fun savedAddressIsMaskedUntilRevealed() {
+        seed()
+        open(DestinationEditActivity::class.java, d.id)
+        assertTrue(ui { (view("url") as EditText).transformationMethod is PasswordTransformationMethod })
+        click("reveal")
+        assertTrue(ui { (view("url") as EditText).transformationMethod == null })
+        assertTrue(text("url") == d.url)
+        assertTrue(screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+    }
+
+    @Test fun ruleTestShowsDecidingCondition() {
+        seed()
+        delivery(true)
+        open(RuleTestActivity::class.java, rule.id)
+        type("body", "Invented note")
+        click("evaluate")
+        await { screen.getString(R.string.not_checked) in text("trace") && screen.getString(R.string.no_match) in text("trace") }
+        click("past0")
+        click("evaluate")
+        await { screen.getString(R.string.matched) in text("trace") && screen.getString(R.string.not_checked) !in text("trace") }
+    }
+
+    @Test fun failedDeliveryCanBeSentAgain() {
+        TinyServer().use { server ->
+            seed(d.copy(url = server.url))
+            delivery(true)
+            val response = server.serve { it.answer() }
+            open(LogActivity::class.java)
+            click("retry0")
+            response.verify()
+            await { app.messages.counts().let { it.failed == 0 && it.waiting == 0 && it.lastSentAt != null } }
+        }
+    }
+
+    @Test fun deletingDestinationWithWaitingMessagesAsksFirst() {
+        seed()
+        delivery()
+        open(DestinationEditActivity::class.java, d.id)
+        click("delete")
+        await { dialog() == screen.getString(R.string.confirm_delete_destination, 1) }
+        assertEquals(1, app.messages.counts().waiting)
+        assertEquals(1, app.config.load().destinations.size)
+    }
+
+    @Test fun everyStringExistsInPersian() {
+        val names = R.string::class.java.fields.filter { it.type == Int::class.javaPrimitiveType }
+        val fa = app.createConfigurationContext(Configuration().apply { setLocale(Locale("fa")) })
+        assertTrue(names.isNotEmpty())
+        for (name in names) assertTrue(name.name, fa.getString(name.getInt(null)).isNotBlank())
+    }
+
+    @Test fun layoutIsRightToLeftInPersian() {
+        seed()
+        delivery(true)
+        val output = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "screens")
+        output.mkdirs()
+        val screens = listOf(HomeActivity::class.java, RulesActivity::class.java, RuleEditActivity::class.java,
+            GroupActivity::class.java, RuleTestActivity::class.java, DestinationsActivity::class.java,
+            DestinationEditActivity::class.java, LogActivity::class.java, SettingsActivity::class.java)
+        for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
+            Screen.overrideConfig = Configuration().apply {
+                setLocale(Locale(language))
+                uiMode = if (mode == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            }
+            for (type in screens) {
+                open(type, if (type == DestinationEditActivity::class.java) d.id else rule.id)
+                val image = ui {
+                    val page = screen.page
+                    assertEquals(if (language == "fa") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR, page.layoutDirection)
+                    val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                    page.draw(Canvas(bitmap))
+                    bitmap
+                }
+                val path = File(output, "$language-$mode-${type.simpleName}.png")
+                path.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                image.recycle()
+            }
+        }
+    }
+}
