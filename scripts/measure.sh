@@ -3,7 +3,7 @@
 set -euo pipefail
 app=io.github.t3st3st3r0n.smsrouter
 apk=app/build/outputs/apk/release/app-release-unsigned.apk
-seconds=${SAMPLE_SECONDS:-60}
+seconds=${SAMPLE_SECONDS:-20}
 [[ $seconds =~ ^[1-9][0-9]*$ ]]
 [[ $(adb get-serialno) == emulator-* ]]
 [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 34 ]]
