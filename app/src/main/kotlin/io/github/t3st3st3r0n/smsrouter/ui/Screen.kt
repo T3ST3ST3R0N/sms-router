@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Typeface
-import android.os.Build
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
@@ -42,10 +42,13 @@ abstract class Screen : Activity() {
         } else finish()
     }
 
+    // API 26-32 use this callback. The platform gesture callback is registered in onCreate on API 33+.
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Deprecated("System Back on older Android versions")
     override fun onBackPressed() {
         if (initial != null) leave() else super.onBackPressed()
     }
+
     internal var confirmation: AlertDialog? = null
     protected val app get() = application as App
     protected val itemId get() = intent.getStringExtra("id")
@@ -360,7 +363,6 @@ abstract class Screen : Activity() {
                 id = View.generateViewId()
                 title.labelFor = id
                 tag = key
-                minHeight = dp(48)
                 inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                     (if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0) or
@@ -371,6 +373,8 @@ abstract class Screen : Activity() {
                 setText(initial)
                 setTextColor(getColor(R.color.ink))
                 background = null
+                minimumHeight = dp(48)
+                minHeight = dp(48)
                 textSize = 16f
                 pad(0, 0)
             })
@@ -408,10 +412,17 @@ abstract class Screen : Activity() {
         isChecked = checked
         setTextColor(getColor(R.color.ink))
         trackDrawable = shape(R.color.line, 13).apply { setSize(dp(46), dp(26)) }
-        thumbDrawable = android.graphics.drawable.InsetDrawable(
-            shape(R.color.muted, 10).apply { setSize(dp(20), dp(20)) }, dp(3))
+        // Draw the rim inside the thumb so Switch cannot offset it using optical insets.
+        fun thumb(fill: Int, rim: Int) = shape(fill, 13).apply {
+            setSize(dp(26), dp(26))
+            setStroke(dp(3), getColor(rim))
+        }
+        thumbTintList = null
+        thumbDrawable = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_checked), thumb(R.color.on_accent, R.color.accent))
+            addState(intArrayOf(), thumb(R.color.muted, R.color.line))
+        }
         trackTintList = switchColors(R.color.accent, R.color.line)
-        thumbTintList = switchColors(R.color.on_accent, R.color.muted)
         splitTrack = false
     })
 

@@ -81,26 +81,27 @@ class GroupActivity : Screen() {
         addItem(R.string.hours, "addHours", Condition.TimeOfDay(0, 0))
         addItem(R.string.weekdays, "addDays", Condition.Weekdays(DayOfWeek.values().toSet()))
         if (depth < 5) addItem(R.string.group, "addGroup", Condition.Group(Condition.Mode.ALL, emptyList()))
-        fixed { action(R.string.save, "save", true) {
-            val group = current()
-            // Every text contains a blank one, so such a condition would forward everything.
-            if (group.hasBlank()) {
-                problem(R.string.empty_value)
-                return@action
-            }
-            val result = rule.copy(condition = group)
-            async(work = {
-                // App selection is validated at the root on rule save. A subgroup may be source independent.
-                val sample = result.copy(name = "Sample", source = Source.SMS, destinationIds = listOf("sample"))
-                ConfigCheck.rule(sample, setOf("sample")).firstOrNull()
-            }) { issue ->
-                if (issue != null) problem(issue.kind.description())
-                else {
-                    setResult(RESULT_OK, Intent().putExtra("draft", ConfigCodec.ruleToJson(result)))
-                    finish()
+        fixed {
+            action(R.string.save, "save", true) {
+                val group = current()
+                // Every text contains a blank one, so such a condition would forward everything.
+                if (group.hasBlank()) {
+                    problem(R.string.empty_value)
+                    return@action
                 }
-            }
-        }.flex() }
+                val result = rule.copy(condition = group)
+                async(work = {
+                    // App selection is validated at the root on rule save. A subgroup may be source independent.
+                    val sample = result.copy(name = "Sample", source = Source.SMS, destinationIds = listOf("sample"))
+                    ConfigCheck.rule(sample, setOf("sample")).firstOrNull()
+                }) { issue ->
+                    if (issue != null) problem(issue.kind.description())
+                    else {
+                        setResult(RESULT_OK, Intent().putExtra("draft", ConfigCodec.ruleToJson(result)))
+                        finish()
+                    }
+                }
+            }.flex()
         if (focus >= 0) page.post {
             val item = page.findViewWithTag<android.view.View>("item$focus") ?: return@post
             val rect = android.graphics.Rect()

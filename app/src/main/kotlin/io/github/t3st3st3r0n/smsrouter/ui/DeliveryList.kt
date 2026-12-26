@@ -3,7 +3,6 @@ package io.github.t3st3st3r0n.smsrouter.ui
 import android.icu.text.RelativeDateTimeFormatter
 import android.view.Gravity
 import android.widget.ImageView
-import android.widget.LinearLayout
 import io.github.t3st3st3r0n.smsrouter.App
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.data.*
@@ -18,7 +17,7 @@ internal class ActivityLog(val events: List<Event>, val branches: Map<String, Br
 
 // Read only the metadata needed to paint the list. Sent deliveries can expire before their log lines.
 internal fun App.activityLog(home: Boolean): ActivityLog {
-    val failed = messages.failures()
+    val failed = if (home) emptyList() else messages.failures()
     return db.read { db ->
         val branches = db.queryAll(
             """SELECT destination_id, SUM(state = 'WAITING'), MAX(sent_at),

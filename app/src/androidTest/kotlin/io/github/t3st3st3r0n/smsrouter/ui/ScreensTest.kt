@@ -290,6 +290,23 @@ class ScreensTest {
         }
     }
 
+    @Test fun aFailureAndItsHistoryShareOneRowUntilExpanded() {
+        seed()
+        delivery(true)
+        open(LogActivity::class.java)
+        fun count() = ui {
+            val senders = ArrayList<View>()
+            screen.page.findViewsWithText(senders, "+15550100", View.FIND_VIEWS_WITH_TEXT)
+            senders.size
+        }
+        assertEquals(1, count())
+        click("history0")
+        assertEquals(2, count())
+        click("history0")
+        assertEquals(1, count())
+        assertTrue(ui { view("retry0").isShown && view("discard0").isShown })
+    }
+
     @Test fun failedDeliveryShowsWhoSentIt() {
         seed()
         delivery(true)
@@ -313,6 +330,8 @@ class ScreensTest {
         delivery(true)
         Screen.overrideConfig = Configuration().apply { setLocale(Locale("fa")) }
         open(LogActivity::class.java)
+        click("history0")
+        inst.waitForIdleSync()
         val found = ArrayList<View>()
         ui {
             screen.page.findViewsWithText(found, "+15550100", View.FIND_VIEWS_WITH_TEXT)
@@ -521,7 +540,29 @@ class ScreensTest {
                     }
                 }
             }
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+            if (narrow && screen is RuleEditActivity) {
+                val keyboard = 700
+                // Simulate the IME inset on edge-to-edge windows and adjustResize on older releases.
+                val resize = android.os.Build.VERSION.SDK_INT < 30
+                if (!resize && android.os.Build.VERSION.SDK_INT >= 30) {
+                    root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder()
+                        .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, keyboard))
+                        .build())
+                }
+                val height = if (resize) h - keyboard else h
+                root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, w, height)
+                for (key in listOf("test", "save")) {
+                    val bounds = android.graphics.Rect()
+                    view(key).getDrawingRect(bounds)
+                    (root as ViewGroup).offsetDescendantRectToMyCoords(view(key), bounds)
+                    assertTrue(key, bounds.top >= 0 && bounds.bottom <= h - keyboard)
+                    assertTrue(key, bounds.height() >= 126)
+                }
+            }
+            bitmap
         }
         File(output, "$file.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
@@ -535,6 +576,13 @@ class ScreensTest {
             for (type in screens) {
                 open(type, if (type == DestinationEditActivity::class.java) d.id else rule.id)
                 capture("$language-$mode-320-${type.simpleName}", true)
+                if (type == DestinationEditActivity::class.java || type == SettingsActivity::class.java) {
+                    click("advanced")
+                    if (type == DestinationEditActivity::class.java) {
+                        for (tag in listOf("requestOptions", "credentials", "deliveryOptions", "proxyOptions")) click(tag)
+                    }
+                    capture("$language-$mode-320-expanded-${type.simpleName}", true)
+                }
             }
         }
     }
