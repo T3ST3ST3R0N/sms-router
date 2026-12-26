@@ -13,10 +13,14 @@ class LogActivity : Screen() {
         async(work = {
             Triple(app.messages.failures(), app.messages.log(100), app.config.load().destinations.associateBy { it.id })
         }) { (failed, lines, destinations) ->
-            failed.forEachIndexed { index, (id, result, destination) ->
+            failed.forEachIndexed { index, failure ->
+                val id = failure.id
+                val result = failure.result
                 card {
                     heading(R.string.failed)
-                    destinations[destination]?.let { label(it.name) }
+                    label(failure.sender, 17, R.color.ink, true)
+                    label(DateFormat.getDateTimeInstance().format(Date(failure.receivedAt)))
+                    destinations[failure.destinationId]?.let { label(it.name) }
                     label(reason(result))
                     action(R.string.retry, "retry$index", true) {
                         val retry = {
@@ -47,6 +51,7 @@ class LogActivity : Screen() {
                     LogLine.RETRY -> R.string.waiting
                     else -> R.string.failed
                 })
+                label(line.sender, 15, R.color.ink)
                 label(DateFormat.getDateTimeInstance().format(Date(line.at)))
                 label(when (line.kind) {
                     LogLine.ERROR -> getString(R.string.rule_issue_detail, line.detail.substringBeforeLast(": Regex")

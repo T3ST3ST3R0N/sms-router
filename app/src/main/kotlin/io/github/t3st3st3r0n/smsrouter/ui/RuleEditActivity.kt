@@ -29,7 +29,7 @@ class RuleEditActivity : Screen() {
     override fun render() {
         secure()
         startPage(R.string.edit_rule)
-        async(work = { app.config.load() }) { config ->
+        async(work = { app.config.load() to app.config.lostDestinationIds() }) { (config, lost) ->
             val r = config.rules.find { it.id == itemId } ?: Rule(UUID.randomUUID().toString(), "", true,
                 Source.SMS, Condition.Group(Condition.Mode.ALL, emptyList()), emptyList())
             condition = r.condition
@@ -46,8 +46,11 @@ class RuleEditActivity : Screen() {
             label(getString(R.string.empty_group))
             val targets = heading(R.string.destinations)
             if (config.destinations.isEmpty()) label(getString(R.string.no_destination))
+            // The rule keeps a destination that cannot be read now, because its messages wait for it.
             val selected = config.destinations.mapIndexed { i, d ->
                 d.id to check(d.name, "target$i", d.id in r.destinationIds)
+            } + lost.filter { it in r.destinationIds }.mapIndexed { i, id ->
+                id to check(getString(R.string.locked_destination), "locked$i", true)
             }
             fun showSelected() {
                 targets.text = getString(R.string.target_count, selected.count { it.second.isChecked })
@@ -76,7 +79,8 @@ class RuleEditActivity : Screen() {
                 async(work = {
                     val current = app.config.load()
                     val all = current.copy(rules = current.rules.filterNot { it.id == rule.id } + rule)
-                    val issue = ConfigCheck.config(all).firstOrNull()
+                    val known = current.destinations.map { it.id } + app.config.lostDestinationIds()
+                    val issue = ConfigCheck.rule(rule, known.toSet()).firstOrNull() ?: ConfigCheck.limits(all).firstOrNull()
                     if (issue == null) {
                         app.config.saveRule(rule)
                         InboxJobs.scheduleAll(app)

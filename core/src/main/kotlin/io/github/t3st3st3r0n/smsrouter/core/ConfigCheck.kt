@@ -64,14 +64,23 @@ object ConfigCheck {
     fun config(c: Config): List<Problem> = problems(c).toList()
 
     /**
-     * Checks only as far as the caller reads. If a limit is exceeded, only that is reported, so a hostile link cannot
-     * make many or huge patterns compile.
+     * Only the totals. To save one rule or destination, check this and the item itself, not [config]: a problem
+     * elsewhere, such as another rule of a deleted destination, must not block the repair of this one.
      */
-    internal fun problems(c: Config): Sequence<Problem> = sequence {
+    fun limits(c: Config): List<Problem> {
         val conditions = c.rules.flatMapIndexed { i, r -> conditions(r, "rules[$i].").toList() }
         val limits = limitProblems(conditions, "rules").toMutableList()
         if (c.rules.size > MAX_RULES) limits += Problem("rules", ProblemKind.TOO_MANY_RULES)
         if (c.destinations.size > MAX_DESTINATIONS) limits += Problem("destinations", ProblemKind.TOO_MANY_DESTINATIONS)
+        return limits
+    }
+
+    /**
+     * Checks only as far as the caller reads. If a limit is exceeded, only that is reported, so a hostile link cannot
+     * make many or huge patterns compile.
+     */
+    internal fun problems(c: Config): Sequence<Problem> = sequence {
+        val limits = limits(c)
         yieldAll(limits)
         if (limits.isNotEmpty()) return@sequence
 

@@ -82,7 +82,13 @@ class GroupActivity : Screen() {
         addItem(R.string.weekdays, "addDays", Condition.Weekdays(DayOfWeek.values().toSet()))
         if (depth < 5) addItem(R.string.group, "addGroup", Condition.Group(Condition.Mode.ALL, emptyList()))
         action(R.string.save, "save", true) {
-            val result = rule.copy(condition = current())
+            val group = current()
+            // Every text contains a blank one, so such a condition would forward everything.
+            if (group.items.any { (it is Condition.Body && it.value.isBlank()) || (it is Condition.Sender && it.value.isBlank()) }) {
+                problem(R.string.empty_value)
+                return@action
+            }
+            val result = rule.copy(condition = group)
             async(work = {
                 // App selection is validated at the root on rule save. A subgroup may be source independent.
                 val sample = result.copy(name = "Sample", source = Source.SMS, destinationIds = listOf("sample"))

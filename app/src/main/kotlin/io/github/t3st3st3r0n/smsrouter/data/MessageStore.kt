@@ -307,11 +307,14 @@ class MessageStore(private val db: Db) {
         }.single()
     }
 
+    class Failure(val id: Long, val result: String, val destinationId: String, val sender: String, val receivedAt: Long)
+
     /** Failures can outlive the rolling log. Keep the retry action available for every failure. */
     fun failures() = db.read { d ->
-        d.queryAll("SELECT id, last_result, destination_id FROM deliveries WHERE state = 'FAILED' ORDER BY id DESC") {
-            Triple(it.getLong(0), it.getString(1).orEmpty(), it.getString(2))
-        }
+        d.queryAll(
+            """SELECT d.id, d.last_result, d.destination_id, m.sender, m.received_at
+                FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.state = 'FAILED' ORDER BY d.id DESC""",
+        ) { Failure(it.getLong(0), it.getString(1).orEmpty(), it.getString(2), it.getString(3), it.getLong(4)) }
     }
 
     fun recentSms() = db.read { d ->

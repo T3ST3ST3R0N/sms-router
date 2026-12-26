@@ -32,13 +32,19 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.RulesActivity" android:exported="false" />
-        <activity android:name=".ui.RuleEditActivity" android:exported="false" />
-        <activity android:name=".ui.GroupActivity" android:exported="false" />
-        <activity android:name=".ui.RuleTestActivity" android:exported="false" />
+        <!-- The editors handle rotation themselves, so that typed text is not lost. -->
+        <activity android:name=".ui.RuleEditActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".ui.GroupActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".ui.RuleTestActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <activity android:name=".ui.DestinationsActivity" android:exported="false" />
-        <activity android:name=".ui.DestinationEditActivity" android:exported="false" />
+        <activity android:name=".ui.DestinationEditActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <activity android:name=".ui.LogActivity" android:exported="false" />
-        <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <receiver android:name=".receive.SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter>
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />

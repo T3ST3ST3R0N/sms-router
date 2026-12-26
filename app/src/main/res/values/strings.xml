@@ -40,8 +40,8 @@
     <string name="needs_attention">Needs attention</string>
     <string name="no_rules">No active rules</string>
     <string name="overview">Overview</string>
-    <string name="waiting_count">Waiting  %1$d     Failed  %2$d</string>
-    <string name="last_sent">Last forwarded  %1$s</string>
+    <string name="waiting_count">Waiting: %1$d · Failed: %2$d</string>
+    <string name="last_sent">Last forwarded: %1$s</string>
     <string name="never">Never</string>
     <string name="allow_sms">Allow SMS access</string>
     <string name="allow_alerts">Enable alerts</string>
@@ -206,4 +206,6 @@
     <string name="request_options">Method and body</string>
     <string name="credentials">Headers and authentication</string>
     <string name="delivery_options">Response codes and limits</string>
+    <string name="locked_destination">Locked destination. Restore it in Destinations.</string>
+    <string name="empty_value">Enter a value. A blank condition would match every message.</string>
 </resources>

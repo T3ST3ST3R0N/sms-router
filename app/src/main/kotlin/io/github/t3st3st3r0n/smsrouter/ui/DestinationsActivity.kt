@@ -16,7 +16,7 @@ class DestinationsActivity : Screen() {
         async(work = {
             val config = app.config.load()
             val missing = app.config.lostDestinationIds() + config.rules.flatMap { it.destinationIds } +
-                app.messages.failures().map { it.third }
+                app.messages.failures().map { it.destinationId }
             config to (missing.toSet() - config.destinations.map { it.id }.toSet())
         }) { (config, missing) ->
             for (d in config.destinations) card {

@@ -149,8 +149,7 @@ class DestinationEditActivity : Screen() {
                 val config = app.config.load()
                 val updated = config.copy(destinations = config.destinations.filterNot { it.id == id } + target,
                     incompleteIds = config.incompleteIds - id)
-                if (send) ConfigCheck.destination(target).firstOrNull()
-                else ConfigCheck.config(updated).firstOrNull()
+                ConfigCheck.destination(target).firstOrNull() ?: if (send) null else ConfigCheck.limits(updated).firstOrNull()
             }) { issue ->
                 if (issue != null) {
                     problem(issue.kind.description())
