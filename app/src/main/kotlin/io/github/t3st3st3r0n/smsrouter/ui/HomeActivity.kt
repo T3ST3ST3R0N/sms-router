@@ -76,7 +76,7 @@ class HomeActivity : DeliveryList() {
                     label(getString(R.string.app_name), 19, R.color.white, true).flex()
                     iconButton(R.drawable.ic_set, R.string.settings, "settings", R.color.white) {
                         go(SettingsActivity::class.java)
-                    }
+                    }.setPaddingRelative(dp(24), dp(12), 0, dp(12))
                 }.minimumHeight = dp(52)
                 gap(8)
                 label(status, 25, R.color.white, true).tag = "status"
@@ -99,7 +99,10 @@ class HomeActivity : DeliveryList() {
                 branches.forEachIndexed { index, id ->
                     val failures = model.failures[id].orEmpty()
                     val state = model.log.branches[id]
-                    val locked = id !in names || id in model.config.incompleteIds
+                    // No rule needs it any more, but its failed messages stay until the user decides.
+                    val deleted = id !in names && id !in model.locked &&
+                        model.config.rules.none { id in it.destinationIds }
+                    val locked = !deleted && (id !in names || id in model.config.incompleteIds)
                     val waiting = state?.waiting ?: 0
                     val sent = state?.sent
                     val icon = when {
@@ -112,14 +115,15 @@ class HomeActivity : DeliveryList() {
                     if (locked) details += getString(if (id in model.locked || id in model.config.incompleteIds)
                         R.string.locked_destination else R.string.missing_destination)
                     if (failures.isNotEmpty()) details += getString(R.string.fail_count, failures.size) +
-                        " · " + reason(failures.first().result)
+                        comma + reason(failures.first().result)
                     if (waiting > 0) {
                         details += getString(R.string.waiting_total, waiting)
                         if (state != null && state.next > System.currentTimeMillis()) details += getString(R.string.next_try, relative(state.next))
                     }
                     if (details.isEmpty()) details += if (sent == null) getString(R.string.no_delivery)
                         else getString(R.string.last_delivery, relative(sent))
-                    node(id, icon, names[id] ?: getString(R.string.restore, missing.indexOf(id) + 1), details.joinToString(" · "),
+                    node(id, icon, names[id] ?: if (deleted) getString(R.string.deleted_destination)
+                        else getString(R.string.restore, missing.indexOf(id) + 1), details.joinToString(comma),
                         last = index == branches.lastIndex, branch = true, failed = rank(id) == 0) {
                         if (!locked && failures.isNotEmpty()) go(LogActivity::class.java, id)
                         else go(DestinationEditActivity::class.java, id)
@@ -143,7 +147,10 @@ class HomeActivity : DeliveryList() {
             problems(model.health)
             row {
                 label(getString(R.string.recent), 14).flex()
-                action(R.string.see_all, "recent") { go(LogActivity::class.java) }
+                action(R.string.see_all, "recent") { go(LogActivity::class.java) }.apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    pad(0, 6)
+                }
             }.pad(20, 2)
             messageRows(model.log.events.take(3), names)
             ready = true
@@ -161,6 +168,7 @@ class HomeActivity : DeliveryList() {
                 }
                 background = android.graphics.drawable.InsetDrawable(outline, 0, dp(7), 0, dp(7))
                 pad(15, 6)
+                gravity = Gravity.CENTER
                 typeface = android.graphics.Typeface.DEFAULT
                 setTextColor(getColor(R.color.white))
             }
@@ -227,7 +235,11 @@ class HomeActivity : DeliveryList() {
 
     private fun problems(state: HealthState) {
         val issues = state.troubles.filterKeys { it != Trouble.FINAL_FAILURE }
-        if (issues.isNotEmpty() || !notificationsEnabled()) heading(R.string.problems).pad(20, 10)
+        if (issues.isNotEmpty() || !notificationsEnabled()) {
+            // Forwarding works with battery limits, so this is advice below "Everything works".
+            val advice = issues.keys.all { it == Trouble.BATTERY_LIMITS } && notificationsEnabled()
+            heading(if (advice) R.string.advice else R.string.problems).pad(20, 10)
+        }
         issues.forEach { (kind, message) ->
             card {
                 label(message, 14, R.color.ink)

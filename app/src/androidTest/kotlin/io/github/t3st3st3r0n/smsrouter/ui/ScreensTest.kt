@@ -354,8 +354,12 @@ class ScreensTest {
         seed()
         delivery(true)
         val other = d.copy(id = "backup", name = "Backup")
-        app.config.replaceAll(Config(listOf(other), listOf(rule.copy(destinationIds = listOf(other.id)))))
+        app.config.saveDestination(other)
+        app.config.saveRule(rule.copy(destinationIds = listOf(other.id)))
+        // Not through replaceAll, which keeps a destination that another test made unreadable.
+        app.config.deleteDestination(d.id)
         open(HomeActivity::class.java)
+        assertEquals("1 not delivered, server answered 400", text("detail-sample"))
         val home = screen
         val monitor = inst.addMonitor(LogActivity::class.java.name, null, false)
         try {
@@ -536,12 +540,15 @@ class ScreensTest {
         seed()
         open(RulesActivity::class.java)
         fun checked() = ui { (view("switch0") as CompoundButton).isChecked }
+        // The rule is stored before the screen is drawn again, so wait for the switch itself.
+        fun drawn(on: Boolean) = ui { screen.ready &&
+            (screen.page.findViewWithTag<View>("switch0") as? CompoundButton)?.isChecked == on }
         assertTrue(checked())
         click("switch0")
-        await { !app.config.rules().single().enabled && ui { screen.ready } }
+        await { !app.config.rules().single().enabled && drawn(false) }
         assertFalse(checked())
         click("switch0")
-        await { app.config.rules().single().enabled && ui { screen.ready } }
+        await { app.config.rules().single().enabled && drawn(true) }
         assertTrue(checked())
         app.config.saveRule(rule.copy(enabled = false, destinationIds = listOf("gone")))
         open(RulesActivity::class.java)

@@ -70,7 +70,7 @@ class RuleTestActivity : Screen() {
                 else -> getString(R.string.no_match)
             }
             val title = if (c is Condition.Group) modes()[c.mode.ordinal] else getString(c.title())
-            appendLine("  ".repeat(depth) + title + " · " + description)
+            appendLine("  ".repeat(depth) + title + ": " + description)
             if (c is Condition.Group) c.items.forEach { visit(it, depth + 1) }
         }
         visit(result.rule.condition, 0)

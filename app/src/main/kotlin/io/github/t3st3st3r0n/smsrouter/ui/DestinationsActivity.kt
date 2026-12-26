@@ -32,7 +32,7 @@ class DestinationsActivity : Screen() {
                 label(Mask.url(d.url), 14)
                 if (d.id in config.incompleteIds) label(getString(R.string.lost_destination), 14, R.color.danger)
                 val failed = failures[d.id].orEmpty()
-                if (failed.isNotEmpty()) label(getString(R.string.fail_count, failed.size) + " · " +
+                if (failed.isNotEmpty()) label(getString(R.string.fail_count, failed.size) + comma +
                     reason(failed.first().result), 14, R.color.danger)
                 row {
                     action(R.string.edit_test, d.id) { go(DestinationEditActivity::class.java, d.id) }.flex()

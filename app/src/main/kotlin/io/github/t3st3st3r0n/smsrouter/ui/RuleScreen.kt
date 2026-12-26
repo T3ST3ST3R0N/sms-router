@@ -49,7 +49,7 @@ abstract class RuleScreen : Screen() {
             is Condition.SimSlot -> getString(R.string.sim_line, c.slot + 1)
             is Condition.FromApp -> text(TextOp.EXACT, R.string.source_app, c.packageName)
             is Condition.TimeOfDay -> isolated(time(c.fromMinute) + " - " + time(c.toMinute))
-            is Condition.Weekdays -> c.days.joinToString { it.getDisplayName(TextStyle.SHORT, resources.configuration.locales[0]) }
+            is Condition.Weekdays -> c.days.joinToString(comma) { it.getDisplayName(TextStyle.SHORT, resources.configuration.locales[0]) }
                 .ifEmpty { getString(R.string.nothing) }
             is Condition.Group -> {
                 if (c.items.isEmpty()) return getString(if (c.mode == Condition.Mode.ANY) R.string.nothing else R.string.every)

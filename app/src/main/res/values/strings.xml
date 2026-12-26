@@ -72,8 +72,8 @@
     <string name="many_conditions">Use at most 500 conditions.</string>
     <string name="many_regex">Use at most 50 regular expressions.</string>
     <string name="long_regex">Limit a regular expression to 1,000 characters.</string>
-    <string name="shortened">HTTP %1$d · Text shortened to fit the service</string>
-    <string name="status_code">HTTP %1$d</string>
+    <string name="shortened">server answered %1$d, text shortened to fit the service</string>
+    <string name="status_code">server answered %1$d</string>
     <string name="offline">No network connection.</string>
     <string name="dns">Server name could not be resolved.</string>
     <string name="refused">The server refused the connection.</string>
@@ -86,7 +86,7 @@
     <string name="retry">Send again</string>
     <string name="unchecked_warning">This rule could not be checked. The message may contain a one-time code. Send it anyway?</string>
     <string name="rule_issue">Rule check failed</string>
-    <string name="rule_issue_detail">%1$s · %2$s</string>
+    <string name="rule_issue_detail">%1$s: %2$s</string>
     <string name="skipped">Skipped a one-time code</string>
     <string name="sent">Forwarded</string>
     <string name="waiting">Waiting to retry</string>
@@ -154,7 +154,7 @@
     <string name="any">Any</string>
     <string name="all">All</string>
     <string name="none_match">None match</string>
-    <string name="group_title">Edit conditions · %1$s (%2$d)</string>
+    <string name="group_title">Edit conditions: %1$s (%2$d)</string>
     <string name="body">Message text</string>
     <string name="sender">Sender or contact</string>
     <string name="sim_slot">SIM number (1-4)</string>
@@ -248,4 +248,7 @@
     <string name="app_info">App info</string>
     <string name="restricted">Open Permissions and allow SMS. If blocked, open the menu in App info and allow restricted settings.</string>
     <string name="history">Delivery history</string>
+    <string name="comma">", "</string>
+    <string name="advice">For more reliable forwarding</string>
+    <string name="deleted_destination">Deleted destination</string>
 </resources>

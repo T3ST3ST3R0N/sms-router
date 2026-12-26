@@ -72,8 +72,8 @@
     <string name="many_conditions">حداکثر ۵۰۰ شرط مجاز است.</string>
     <string name="many_regex">حداکثر ۵۰ عبارت منظم مجاز است.</string>
     <string name="long_regex">حداکثر طول عبارت منظم ۱۰۰۰ نویسه است.</string>
-    <string name="shortened">HTTP %1$d · متن با توجه به محدودیت سرویس کوتاه شد</string>
-    <string name="status_code">HTTP %1$d</string>
+    <string name="shortened">پاسخ سرور %1$d، متن با توجه به محدودیت سرویس کوتاه شد</string>
+    <string name="status_code">پاسخ سرور %1$d</string>
     <string name="offline">شبکه در دسترس نیست.</string>
     <string name="dns">نام سرور پیدا نشد.</string>
     <string name="refused">سرور اتصال را نپذیرفت.</string>
@@ -86,7 +86,7 @@
     <string name="retry">ارسال دوباره</string>
     <string name="unchecked_warning">بررسی قانون ممکن نشد. شاید پیام حاوی رمز یک‌بارمصرف باشد. با این حال ارسال شود؟</string>
     <string name="rule_issue">بررسی قانون ناموفق بود</string>
-    <string name="rule_issue_detail">%1$s · %2$s</string>
+    <string name="rule_issue_detail">%1$s: %2$s</string>
     <string name="skipped">رمز یک‌بارمصرف ارسال نشد</string>
     <string name="sent">ارسال شد</string>
     <string name="waiting">در انتظار تلاش دوباره</string>
@@ -154,7 +154,7 @@
     <string name="any">هرکدام</string>
     <string name="all">همه</string>
     <string name="none_match">هیچ‌کدام</string>
-    <string name="group_title">ویرایش شرط‌ها · %1$s (%2$d)</string>
+    <string name="group_title">ویرایش شرط‌ها: %1$s (%2$d)</string>
     <string name="body">متن پیام</string>
     <string name="sender">فرستنده یا مخاطب</string>
     <string name="sim_slot">شماره سیم‌کارت (۱ تا ۴)</string>
@@ -248,4 +248,7 @@
     <string name="app_info">اطلاعات برنامه</string>
     <string name="restricted">در بخش مجوزها، پیامک را مجاز کنید. اگر مسدود بود، از منوی اطلاعات برنامه، تنظیمات محدودشده را مجاز کنید.</string>
     <string name="history">سابقه ارسال</string>
+    <string name="comma">"، "</string>
+    <string name="advice">برای ارسال مطمئن‌تر</string>
+    <string name="deleted_destination">مقصد حذف‌شده</string>
 </resources>

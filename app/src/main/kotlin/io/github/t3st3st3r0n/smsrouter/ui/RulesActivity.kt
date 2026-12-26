@@ -22,8 +22,8 @@ class RulesActivity : RuleScreen() {
                         column {
                             label(getString(R.string.rule_number, index + 1, isolated(rule.name)), 16, R.color.ink, true)
                             val source = getString(if (rule.source == Source.SMS) R.string.sms else R.string.notification)
-                            label("$source · " + summary(rule.condition), 14)
-                            val targets = rule.destinationIds.joinToString { id ->
+                            label("$source: " + summary(rule.condition), 14)
+                            val targets = rule.destinationIds.joinToString(comma) { id ->
                                 names[id] ?: getString(if (id in lost) R.string.locked_destination else R.string.missing_destination)
                             }
                             label(getString(R.string.to_name, targets), 14, if (rule.enabled) R.color.accent else R.color.muted)

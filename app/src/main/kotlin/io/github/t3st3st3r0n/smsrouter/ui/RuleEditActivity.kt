@@ -111,7 +111,7 @@ class RuleEditActivity : RuleScreen() {
                 startActivity(Intent(this, RuleTestActivity::class.java)
                     .putExtra("draft", ConfigCodec.ruleToJson(draft())))
             }, { saveChecked(draft()) { finish() } })
-            watchEdits { condition != original.condition }
+            watchEdits { condition.asGroup() != original.condition.asGroup() }
             if (itemId != null) action(R.string.delete, "delete") {
                 confirm(getString(R.string.delete_rule)) {
                     async(work = { app.config.deleteRule(r.id) }) { finish() }

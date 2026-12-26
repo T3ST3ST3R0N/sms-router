@@ -51,8 +51,11 @@ internal fun App.activityLog(home: Boolean): ActivityLog {
             list.add(Event(f.receivedAt, LogLine.FAILED, f.sender, f.result, f.destinationId,
                 failure = f, history = attempts[f.id].orEmpty()))
         }
+        // A finished delivery is one row, its last event. Its earlier attempts would claim that it still waits.
         for ((id, event) in events) {
-            if (id == null || id !in live) list.add(event)
+            if (id == null) list.add(event)
+            else if (live.add(id)) list.add(Event(event.at, event.kind, event.sender, event.detail, event.target,
+                history = attempts.getValue(id).drop(1)))
         }
         ActivityLog(list.sortedByDescending { it.at }, branches.associateBy { it.id })
     }
@@ -80,13 +83,15 @@ abstract class DeliveryList : Screen() {
         val text = when (event.kind) {
             LogLine.ERROR -> return getString(R.string.rule_issue_detail, event.detail.substringBeforeLast(": Regex")
                 .substringBeforeLast(": Bad regex"), traceError(event.detail))
-            LogLine.SKIPPED_CODE -> return getString(R.string.skipped) + " · " + event.detail
+            LogLine.SKIPPED_CODE -> return getString(R.string.skipped) + " (" + isolated(event.detail) + ")"
             LogLine.SENT -> if (target == null) getString(R.string.sent) else getString(R.string.delivered, target)
-            LogLine.RETRY -> getString(R.string.waiting) + (target?.let { " · $it" } ?: "")
+            LogLine.RETRY -> getString(R.string.waiting) + (target?.let { comma + it } ?: "")
             else -> if (target == null) getString(R.string.failed) else getString(R.string.not_delivered, target)
         }
-        val reason = if (event.detail.isBlank()) "" else " · " + reason(event.detail)
-        val next = if (event.next > System.currentTimeMillis()) " · " + getString(R.string.next_try, relative(event.next)) else ""
+        // The code of a success says nothing new.
+        val plain = event.detail.isBlank() || (event.kind == LogLine.SENT && !event.detail.endsWith(" SHORTENED"))
+        val reason = if (plain) "" else comma + reason(event.detail)
+        val next = if (event.next > System.currentTimeMillis()) comma + getString(R.string.next_try, relative(event.next)) else ""
         return text + reason + next
     }
 
@@ -95,10 +100,12 @@ abstract class DeliveryList : Screen() {
         val locale = resources.configuration.locales[0]
         val clock = SimpleDateFormat("HH:mm", locale)
         val date = SimpleDateFormat("d MMM yyyy", locale)
+        val dayOnly = SimpleDateFormat("d MMM", locale)
         val today = date.format(Date())
         var previous = ""
         var index = 0
         var waitingIndex = 0
+        var attemptsIndex = 0
         var focused = false
         if (events.isEmpty()) label(getString(R.string.empty_log), 14).pad(20, 12)
         for (event in events) {
@@ -120,16 +127,20 @@ abstract class DeliveryList : Screen() {
                     row {
                         label(isolated(event.sender), 16, R.color.ink, true).flex()
                         gap(8)
-                        label(clock.format(Date(event.at)), 13)
+                        label((if (actions == null && day != today) dayOnly else clock).format(Date(event.at)), 13)
                     }.gravity = Gravity.TOP
                     label(result(event, names[event.target]), 14, if (color == R.color.accent) R.color.muted else color)
                     if (actions != null && event.history.isNotEmpty()) {
-                        val key = if (event.failure != null) "history$index" else "waitingHistory${waitingIndex++}"
+                        val key = when {
+                            event.failure != null -> "history$index"
+                            event.kind == LogLine.RETRY && event.next > 0 -> "waitingHistory${waitingIndex++}"
+                            else -> "attempts${attemptsIndex++}"
+                        }
                         section(R.string.history, key, false) {
                             for (attempt in event.history) {
                                 val time = Date(attempt.at)
                                 label(isolated(attempt.sender), 15, R.color.ink, true)
-                                label(date.format(time) + " · " + clock.format(time), 13)
+                                label(date.format(time) + comma + clock.format(time), 13)
                                 label(result(attempt, names[attempt.target]), 14)
                             }
                         }

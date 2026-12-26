@@ -91,20 +91,26 @@ abstract class Screen : Activity() {
         }
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
         if (Build.VERSION.SDK_INT >= 30) {
-            if (Build.VERSION.SDK_INT < 35) window.statusBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT < 35) {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
             window.setDecorFitsSystemWindows(false)
             root.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
                     WindowInsets.Type.ime())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                view.setPadding(bars.left, bars.top, bars.right, 0)
+                // Below the bar the color of the bar goes on, not the color of the header.
+                footer.setPadding(0, 0, 0, bars.bottom)
                 WindowInsets.CONSUMED
             }
         }
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 30 && this !is HomeActivity &&
+        if (Build.VERSION.SDK_INT >= 30 &&
             resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES) {
-            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            // The header of Home is dark in both themes.
+            val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
+                if (this is HomeActivity) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             window.insetsController?.setSystemBarsAppearance(light, light)
         }
         if (Build.VERSION.SDK_INT >= 33 && !tab) {
@@ -131,7 +137,7 @@ abstract class Screen : Activity() {
         footer.removeAllViews()
         if (tab) inside(footer) { column { navigation() } }
         if (this !is HomeActivity) row {
-            if (!tab) iconButton(R.drawable.ic_back, R.string.back, "back") { leave() }
+            if (!tab) iconButton(R.drawable.ic_back, R.string.back, "back") { leave() }.setPaddingRelative(0, dp(12), dp(24), dp(12))
             label(getString(title), 22, R.color.ink, true).flex()
         }.apply {
             minimumHeight = dp(60)
@@ -157,6 +163,7 @@ abstract class Screen : Activity() {
                     typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                     setTextColor(getColor(color))
                     minimumHeight = dp(74)
+                    gravity = Gravity.CENTER
                     pad(0, 8)
                     setCompoundDrawablesRelativeWithIntrinsicBounds(null, graphic(icon, color), null, null)
                     compoundDrawablePadding = dp(2)
@@ -194,6 +201,7 @@ abstract class Screen : Activity() {
     protected fun editorActions(test: Int, onTest: () -> Unit, save: () -> Unit) = fixed {
         action(test, "test", onClick = onTest).apply {
             background = shape(R.color.panel, 24)
+            gravity = Gravity.CENTER
             textSize = 16f
         }.flex()
         gap(12)
@@ -325,6 +333,8 @@ abstract class Screen : Activity() {
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
 
+    protected val comma get() = getString(R.string.comma)
+
     /** Keeps the plus of a phone number on its left in Persian. A name keeps its own direction. */
     protected fun isolated(value: String) = "\u2068$value\u2069"
 
@@ -346,7 +356,8 @@ abstract class Screen : Activity() {
             minimumHeight = dp(48)
             setSingleLine(false)
             ellipsize = null
-            pad(if (primary) 16 else 6, 6)
+            gravity = if (primary) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+            pad(if (primary) 16 else 0, 6)
             stateListAnimator = null
             setOnClickListener { onClick() }
         })
@@ -373,6 +384,7 @@ abstract class Screen : Activity() {
                 if (secret) transformationMethod = PasswordTransformationMethod.getInstance()
                 setText(initial)
                 setTextColor(getColor(R.color.ink))
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 background = null
                 minimumHeight = dp(48)
                 minHeight = dp(48)
@@ -412,6 +424,7 @@ abstract class Screen : Activity() {
         textSize = 15f
         isChecked = checked
         setTextColor(getColor(R.color.ink))
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         trackDrawable = shape(R.color.line, 13).apply { setSize(dp(46), dp(26)) }
         // Draw the rim inside the thumb so Switch cannot offset it using optical insets.
         fun thumb(fill: Int, rim: Int) = shape(fill, 13).apply {
