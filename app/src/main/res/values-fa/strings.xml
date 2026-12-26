@@ -288,4 +288,11 @@
     <string name="export_warning">هر کسی که فایل را داشته باشد می‌تواند نشانی‌های کامل، سرآیندها، توکن‌ها، نام‌های کاربری و گذرواژه‌ها را بخواند. فایل رمزگذاری نمی‌شود. اطلاعات محرمانه هم ذخیره شود؟</string>
     <string name="export_done">فایل راه‌اندازی ذخیره شد.</string>
     <string name="same_address">از قبل مقصدی با همین نشانی دارید. ممکن است پیام‌ها دو بار ارسال شوند.</string>
+    <string name="check_updates">بررسی به‌روزرسانی</string>
+    <string name="checking_updates">در حال بررسی گیت‌هاب…</string>
+    <string name="update_newer">نسخهٔ %1$s در دسترس است.</string>
+    <string name="update_current">برنامه به‌روز است.</string>
+    <string name="update_empty">هنوز نسخهٔ پایداری منتشر نشده است.</string>
+    <string name="update_unavailable">بررسی به‌روزرسانی ممکن نشد. بعداً دوباره تلاش کنید.</string>
+    <string name="open_release">مشاهدهٔ نسخه در گیت‌هاب</string>
 </resources>

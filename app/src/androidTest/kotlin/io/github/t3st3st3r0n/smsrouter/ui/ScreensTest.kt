@@ -760,6 +760,46 @@ class ScreensTest : ScreenFixture() {
         }
     }
 
+    @Test fun captureUpdateResults() {
+        val original = UpdateCheck.open
+        try {
+            for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
+                for (small in listOf(false, true)) {
+                    configure(language, mode, small)
+                    val size = if (small) "320" else "Phone"
+                    val prefix = "$language-$mode-$size-Update"
+                    open(SettingsActivity::class.java)
+                    for ((name, status, tag) in listOf(Triple("New", 200, "v9.10.0"), Triple("Current", 200, "v0.1.0"),
+                        Triple("Empty", 404, ""), Triple("Error", 503, ""))) {
+                        val latch = java.util.concurrent.CountDownLatch(1)
+                        UpdateCheck.open = {
+                            latch.await(8, java.util.concurrent.TimeUnit.SECONDS)
+                            Reply(it, status, """{"tag_name":"$tag"}""")
+                        }
+                        click("updates")
+                        try {
+                            if (name == "New") capture(prefix + "Checking", small)
+                        } finally {
+                            latch.countDown()
+                        }
+                        await { ui { view("updates").isEnabled } }
+                        val message = when (name) {
+                            "New" -> R.string.update_newer
+                            "Current" -> R.string.update_current
+                            "Empty" -> R.string.update_empty
+                            else -> R.string.update_unavailable
+                        }
+                        assertEquals(screen.getString(message, "\u20689.10.0\u2069"), text("updateStatus"))
+                        assertEquals(name == "New", ui { view("release").isShown })
+                        capture(prefix + name, small)
+                    }
+                }
+            }
+        } finally {
+            UpdateCheck.open = original
+        }
+    }
+
     @Test fun capturePasteAndExport() {
         seed()
         for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {

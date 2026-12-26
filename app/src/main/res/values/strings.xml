@@ -288,4 +288,11 @@
     <string name="export_warning">Anyone with this file can read full addresses, headers, tokens, logins and passwords. The file is not encrypted. Include these secrets?</string>
     <string name="export_done">Setup file saved.</string>
     <string name="same_address">You already have a destination with this address. Messages could be sent twice.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="checking_updates">Checking GitHub…</string>
+    <string name="update_newer">Version %1$s is available.</string>
+    <string name="update_current">You are up to date.</string>
+    <string name="update_empty">No stable release yet.</string>
+    <string name="update_unavailable">Could not check for updates. Try again later.</string>
+    <string name="open_release">Open release on GitHub</string>
 </resources>

@@ -3,6 +3,10 @@ package io.github.t3st3st3r0n.smsrouter.ui
 import android.Manifest
 import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
+import android.view.View
+import android.widget.Button
+import android.widget.TextView
 import android.provider.Settings as AndroidSettings
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.core.ConfigCheck
@@ -59,6 +63,43 @@ class SettingsActivity : Screen() {
         }) { android.widget.Toast.makeText(this, R.string.export_done, android.widget.Toast.LENGTH_SHORT).show() }
     }
 
+    private fun updates() {
+        lateinit var check: Button
+        lateinit var status: TextView
+        lateinit var release: Button
+        var page: String? = null
+        check = action(R.string.check_updates, "updates") {
+            if (!check.isEnabled) return@action
+            check.isEnabled = false
+            release.visibility = View.GONE
+            page = null
+            status.visibility = View.VISIBLE
+            status.setText(R.string.checking_updates)
+            async(network = true, work = {
+                val installed = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                UpdateCheck.check(installed)
+            }) { result ->
+                check.isEnabled = true
+                status.text = when (result.state) {
+                    UpdateState.NEWER -> getString(R.string.update_newer, isolated(requireNotNull(result.version)))
+                    UpdateState.CURRENT -> getString(R.string.update_current)
+                    UpdateState.EMPTY -> getString(R.string.update_empty)
+                    UpdateState.UNAVAILABLE -> getString(R.string.update_unavailable)
+                }
+                page = result.page
+                if (page != null) release.visibility = View.VISIBLE
+            }
+        }
+        status = label("").apply {
+            tag = "updateStatus"
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        release = action(R.string.open_release, "release") {
+            page?.let { system(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        }.apply { visibility = View.GONE }
+    }
+
     override fun render() {
         secure()
         startPage(R.string.settings)
@@ -75,6 +116,7 @@ class SettingsActivity : Screen() {
                     confirm(getString(R.string.export_warning)) { export(true) }
                 }
             }
+            updates()
             divider()
             val running = check(getString(R.string.running), "running", Settings.keepAlive)
             label(getString(R.string.running_help))
