@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>SMS Router</title>
+  <style>
+    :root { color-scheme:light dark; --paper:#fff; --ink:#12302c; --accent:#00695c; --line:#dde7e4 }
+    @media(prefers-color-scheme:dark) {
+      :root { --paper:#0e1b19; --ink:#e7f4ef; --accent:#78d8c6; --line:#344b45 }
+    }
+    body { margin:0; color:var(--ink); background:var(--paper); font:1.05rem/1.7 system-ui,sans-serif }
+    header { background:#064e45; color:white; padding:1.4rem; text-align:center; font-size:1.5rem; font-weight:700 }
+    main { max-width:32rem; margin:auto; padding:1.25rem }
+    section + section { border-top:1px solid var(--line); padding-top:1rem; margin-top:1.4rem }
+    p { margin:0 0 1rem }
+    button,a { display:block; font:inherit; font-weight:600; min-height:3rem; padding:.55rem 0; color:var(--accent); cursor:pointer }
+    button { border:0; width:100%; background:var(--accent); color:var(--paper); border-radius:2rem }
+    button:disabled { opacity:.55; cursor:default }
+  </style>
+</head>
+<body>
+  <header dir="ltr">SMS Router</header>
+  <main>
+    <section>
+      <p>پیش از افزودن تنظیمات، سرورها و قانون‌ها را در برنامه بررسی کنید. پیوند ممکن است اطلاعات محرمانه داشته باشد. آن را به اشتراک نگذارید.</p>
+      <button disabled>باز کردن در SMS Router</button>
+      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases/latest">دریافت برنامه</a>
+      <p class="missing">پیوند کامل راه‌اندازی را باز کنید.</p>
+    </section>
+    <section lang="en" dir="ltr">
+      <p>Review the servers and rules in the app before adding them. This link may contain secrets. Keep it private.</p>
+      <button disabled>Open in SMS Router</button>
+      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases/latest">Get the app</a>
+      <p class="missing">Open a complete setup link.</p>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const fragment = location.hash.slice(1)
+      if (fragment) history.replaceState(null, "", location.pathname)
+      if (fragment.length + "smsrouter://setup/".length > 65536 ||
+          !/^v[1-9][0-9]*\.[A-Za-z0-9_-]+$/.test(fragment)) return
+      for (const note of document.querySelectorAll(".missing")) note.hidden = true
+      for (const button of document.querySelectorAll("button")) {
+        button.disabled = false
+        button.addEventListener("click", () => location.replace("smsrouter://setup/" + fragment))
+      }
+    })()
+  </script>
+</body>
+</html>

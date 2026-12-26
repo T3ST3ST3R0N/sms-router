@@ -32,12 +32,6 @@ class HomeActivity : DeliveryList() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         render()
-        if (code == 1 && !Health.smsAllowed(this) && permissions.any { !shouldShowRequestPermissionRationale(it) &&
-                checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-            confirm(getString(R.string.restricted)) {
-                system(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
-        }
         if (code == 2 && !notificationsEnabled()) notificationSettings()
     }
 
@@ -140,6 +134,7 @@ class HomeActivity : DeliveryList() {
             }
             if (ids.isEmpty() || (names.isNotEmpty() && model.config.rules.isEmpty())) {
                 column {
+                    action(R.string.guide, "guide") { go(SetupActivity::class.java) }
                     if (ids.isEmpty()) action(R.string.add_destination, "setup", true) { go(DestinationEditActivity::class.java) }
                     else action(R.string.add_rule, "setup", true) { go(RuleEditActivity::class.java) }
                 }.pad(20, 12)
@@ -222,15 +217,7 @@ class HomeActivity : DeliveryList() {
         }
     }
 
-    private fun system(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (_: RuntimeException) {
-            problem(R.string.cannot_complete)
-        }
-    }
-
-    private fun notificationSettings() = system(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+    private fun notificationSettings() = openSettings(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(SystemSettings.EXTRA_APP_PACKAGE, packageName))
 
     private fun problems(state: HealthState) {
@@ -245,18 +232,18 @@ class HomeActivity : DeliveryList() {
                 label(message, 14, R.color.ink)
                 when (kind) {
                     Trouble.SMS_PERMISSION -> action(R.string.allow_sms, "sms") {
-                        requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), 1)
+                        requestSms()
                     }
                     Trouble.BATTERY_LIMITS -> action(R.string.battery, "battery") {
-                        system(Intent(SystemSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        openSettings(Intent(SystemSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
                     Trouble.NOTIFICATION_ACCESS -> action(R.string.notification_access, "access") {
-                        system(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        openSettings(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
                     Trouble.DESTINATION_LOST -> action(R.string.destinations, "restore") { go(DestinationsActivity::class.java) }
                     Trouble.STUCK, Trouble.RULE_ERROR -> action(R.string.log, "inspect") { go(LogActivity::class.java) }
                     Trouble.CLEANUP -> action(R.string.app_info, "storage") {
-                        system(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        openSettings(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                     }
                     else -> action(R.string.settings, kind.name) { go(SettingsActivity::class.java) }
                 }

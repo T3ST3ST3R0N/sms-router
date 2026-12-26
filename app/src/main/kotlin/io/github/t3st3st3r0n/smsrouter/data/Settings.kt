@@ -29,6 +29,10 @@ object Settings {
         get() = prefs.getLong("lastInboxCheck", 0)
         set(v) = save("lastInboxCheck", v)
 
+    var vendorChecked: Boolean
+        get() = prefs.getBoolean("vendorChecked", false)
+        set(v) = save("vendorChecked", v)
+
     /** The "always running" switch. */
     var keepAlive: Boolean
         get() = prefs.getBoolean("keepAlive", false)

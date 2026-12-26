@@ -1,5 +1,6 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -13,6 +14,7 @@ import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.view.*
 import android.widget.*
+import io.github.t3st3st3r0n.smsrouter.health.Health
 import io.github.t3st3st3r0n.smsrouter.App
 import io.github.t3st3st3r0n.smsrouter.R
 import java.util.concurrent.Executors
@@ -57,6 +59,7 @@ abstract class Screen : Activity() {
     private var generation = 0
 
     companion object {
+        internal const val SMS_REQUEST = 41
         internal var overrideConfig: Configuration? = null
         private val worker = Executors.newSingleThreadExecutor()
         private val requests = Executors.newFixedThreadPool(2)
@@ -122,6 +125,23 @@ abstract class Screen : Activity() {
     }
 
     protected abstract fun render()
+
+    protected fun openSettings(vararg choices: Intent) {
+        if (!VendorHelp.open(this, choices.toList()) { startActivity(it) }) problem(R.string.cannot_complete)
+    }
+
+    protected fun requestSms() {
+        requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), SMS_REQUEST)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == SMS_REQUEST && (results.isEmpty() || results.any {
+                it != android.content.pm.PackageManager.PERMISSION_GRANTED
+            } || !Health.smsAllowed(this))) {
+            confirm(getString(R.string.restricted)) { openSettings() }
+        }
+    }
 
     protected fun secure() = window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 

@@ -67,11 +67,14 @@ object ConfigCheck {
      * Only the totals. To save one rule or destination, check this and the item itself, not [config]: a problem
      * elsewhere, such as another rule of a deleted destination, must not block the repair of this one.
      */
-    fun limits(c: Config): List<Problem> {
-        val conditions = c.rules.flatMapIndexed { i, r -> conditions(r, "rules[$i].").toList() }
+    fun limits(c: Config): List<Problem> = limits(c.destinations.size, c.rules)
+
+    /** Count stored destinations even when their encrypted content is unavailable. */
+    fun limits(destinationCount: Int, rules: List<Rule>): List<Problem> {
+        val conditions = rules.flatMapIndexed { i, r -> conditions(r, "rules[$i].").toList() }
         val limits = limitProblems(conditions, "rules").toMutableList()
-        if (c.rules.size > MAX_RULES) limits += Problem("rules", ProblemKind.TOO_MANY_RULES)
-        if (c.destinations.size > MAX_DESTINATIONS) limits += Problem("destinations", ProblemKind.TOO_MANY_DESTINATIONS)
+        if (rules.size > MAX_RULES) limits += Problem("rules", ProblemKind.TOO_MANY_RULES)
+        if (destinationCount > MAX_DESTINATIONS) limits += Problem("destinations", ProblemKind.TOO_MANY_DESTINATIONS)
         return limits
     }
 

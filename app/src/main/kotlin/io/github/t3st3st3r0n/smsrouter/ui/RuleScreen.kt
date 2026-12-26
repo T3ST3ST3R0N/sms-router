@@ -1,6 +1,5 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
-import android.Manifest
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.core.*
 import io.github.t3st3st3r0n.smsrouter.health.Health
@@ -13,7 +12,7 @@ abstract class RuleScreen : Screen() {
     protected fun saveChecked(rule: Rule, done: () -> Unit) {
         // Starting forwarding reads the inbox even for notification rules.
         if (rule.enabled && !Health.smsAllowed(this)) {
-            requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), 2)
+            requestSms()
             problem(R.string.sms_permission)
             return
         }

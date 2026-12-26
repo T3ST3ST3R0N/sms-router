@@ -20,15 +20,17 @@ class DestinationEditActivity : Screen() {
         async(work = { app.config.load() }) { config ->
             val saved = config.destinations.find { it.id == id }
             val missing = id in config.incompleteIds || (itemId != null && saved == null)
-            if (missing) label(getString(R.string.lost_destination), color = R.color.danger)
+            val incomplete = id in config.incompleteIds
+            if (missing) label(getString(if (incomplete) R.string.needs_secrets else R.string.lost_destination),
+                color = R.color.danger)
             val d = saved ?: Presets.webhook("").copy(id = id, name = "")
-            form(if (missing) d.copy(url = "") else d)
+            form(if (missing) d.copy(url = "") else d, incomplete)
             watchEdits()
             ready = true
         }
     }
 
-    private fun form(d: Destination) {
+    private fun form(d: Destination, incomplete: Boolean) {
         val privateFields = mutableListOf<EditText>()
         fun secret(label: Int, key: String, value: String, multi: Boolean = false) =
             field(label, key, value, secret = true, multi = multi).also { privateFields.add(it) }
@@ -66,7 +68,7 @@ class DestinationEditActivity : Screen() {
         lateinit var port: EditText
         lateinit var proxyUser: EditText
         lateinit var proxyPassword: EditText
-        section(R.string.advanced, "advanced", false) {
+        section(R.string.advanced, "advanced", incomplete) {
             section(R.string.request_options, "requestOptions", d.method != "POST" || d.body !is Body.JsonBody) {
                 method = choose(R.string.method, "method", methods, methods.indexOf(d.method))
                 bodyType = choose(R.string.body_type, "bodyType", listOf(R.string.json, R.string.form, R.string.plain)
@@ -138,6 +140,20 @@ class DestinationEditActivity : Screen() {
             val selectedProxy = if (proxyType.selectedItemPosition == 0) null else Proxy(
                 ProxyType.entries[proxyType.selectedItemPosition - 1], host.value().trim(), port.value().toIntOrNull() ?: 0,
                 proxyUser.value().ifEmpty { null }, proxyPassword.value().ifEmpty { null })
+            if (incomplete) {
+                val missingAuth = when (selectedAuth) {
+                    Auth.None -> false
+                    is Auth.Bearer -> selectedAuth.token.isEmpty()
+                    is Auth.Basic -> selectedAuth.user.isEmpty() && selectedAuth.password.isEmpty()
+                    is Auth.Hmac -> selectedAuth.secret.isEmpty()
+                }
+                val missingProxy = selectedProxy != null && ((d.proxy?.user != null && selectedProxy.user == null) ||
+                    (d.proxy?.password != null && selectedProxy.password == null))
+                if (missingAuth || missingProxy || headers().any { it.second.isEmpty() }) {
+                    problem(R.string.needs_secrets)
+                    return null
+                }
+            }
             val max = if (base.preset != d.preset && limit.value() == d.maxText?.toString().orEmpty()) base.maxText
                 else if (limit.value().isBlank()) null else limit.value().toIntOrNull() ?: 0
             return base.copy(id = id, name = name.value().trim(), method = methods[method.selectedItemPosition],

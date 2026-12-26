@@ -1,11 +1,13 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.core.ConfigCheck
 import io.github.t3st3st3r0n.smsrouter.core.Presets
+import io.github.t3st3st3r0n.smsrouter.core.SetupLinkException
 import io.github.t3st3st3r0n.smsrouter.data.Settings
 import io.github.t3st3st3r0n.smsrouter.health.*
 import io.github.t3st3st3r0n.smsrouter.send.*
@@ -21,6 +23,42 @@ class SettingsActivity : Screen() {
         }
     }
 
+    // Keep only in memory. A recreated activity cannot write an unreviewed replacement file.
+    private var pendingExport: String? = null
+
+    private fun export(includeSecrets: Boolean = false) {
+        async(work = { runCatching { SetupFile.export(app.config, includeSecrets) } }) { result ->
+            result.fold({ link ->
+                pendingExport = link
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "sms-router.txt"), 10)
+                } catch (_: RuntimeException) {
+                    pendingExport = null
+                    problem(R.string.cannot_complete)
+                }
+            }) { error ->
+                problem((error as? SetupLinkException)?.reason?.description() ?: R.string.cannot_complete)
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 10) return
+        val link = pendingExport
+        pendingExport = null
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data
+        if (link == null || uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            problem(R.string.cannot_complete)
+            return
+        }
+        async(network = true, work = {
+            requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(link.toByteArray()) }
+        }) { android.widget.Toast.makeText(this, R.string.export_done, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
     override fun render() {
         secure()
         startPage(R.string.settings)
@@ -28,6 +66,16 @@ class SettingsActivity : Screen() {
             KeepAlive.channels(this)
             Settings.heartbeatAddress
         }) { previous ->
+            action(R.string.guide, "guide") { go(SetupActivity::class.java) }
+            action(R.string.import_setup, "importSetup") { go(ImportActivity::class.java) }
+            section(R.string.export_setup, "exportOptions", false) {
+                label(getString(R.string.export_hint))
+                action(R.string.export_safe, "export", true) { export() }
+                action(R.string.export_secrets, "exportSecrets") {
+                    confirm(getString(R.string.export_warning)) { export(true) }
+                }
+            }
+            divider()
             val running = check(getString(R.string.running), "running", Settings.keepAlive)
             label(getString(R.string.running_help))
             action(R.string.hide_running, "hideRunning") { system(KeepAlive.hideNotificationIntent(this)) }

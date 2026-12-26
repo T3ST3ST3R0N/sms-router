@@ -3,6 +3,10 @@ package io.github.t3st3st3r0n.smsrouter.data
 import android.database.sqlite.SQLiteDatabase
 import io.github.t3st3st3r0n.smsrouter.core.Config
 import io.github.t3st3st3r0n.smsrouter.core.ConfigCodec
+import io.github.t3st3st3r0n.smsrouter.core.ConfigCheck
+import io.github.t3st3st3r0n.smsrouter.core.ProblemKind
+import io.github.t3st3st3r0n.smsrouter.core.Reason
+import io.github.t3st3st3r0n.smsrouter.core.SetupLink
 import io.github.t3st3st3r0n.smsrouter.core.Destination
 import io.github.t3st3st3r0n.smsrouter.core.Rule
 import io.github.t3st3st3r0n.smsrouter.core.SetupLinkException
@@ -26,12 +30,15 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
     private class Stored(val id: String, val sealed: ByteArray, val incomplete: Boolean)
 
     /** Leaves out the destinations of [lostDestinationIds]. Their rules stay, so messages wait for them. */
-    fun load(): Config {
+    fun load(): Config = load(false)
+
+    internal fun load(requireAll: Boolean): Config {
         // One transaction, so that rules and destinations belong together.
         val (stored, rules) = db.transaction { t ->
             stored(t) to t.queryAll("SELECT json FROM rules ORDER BY position, rowid") { it.getString(0) }
         }
         val opened = stored.map { it to open(it) }
+        if (requireAll && opened.any { it.second == null }) throw SetupLinkException(Reason.INVALID)
         return Config(
             opened.mapNotNull { (_, destination) -> destination },
             rules.map(ConfigCodec::ruleFromJson),
@@ -71,6 +78,40 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
         val stored = row.single() ?: return Target.Deleted
         if (stored.incomplete) return Target.Locked
         return open(stored)?.let { Target.Ready(it) } ?: Target.Locked
+    }
+
+    /**
+     * Append a decoded link without rewriting any existing ciphertext. New rules may only refer to
+     * new destinations, so check the new items together and only the totals across both sets.
+     */
+    internal fun append(incoming: Config) {
+        val added = SetupLink.merge(Config(emptyList(), emptyList()), incoming)
+        if (ConfigCheck.config(added).isNotEmpty()) throw SetupLinkException(Reason.INVALID)
+
+        fun checkTotals(t: SQLiteDatabase) {
+            val count = t.queryAll("SELECT COUNT(*) FROM destinations") { it.getInt(0) }.single()
+            val old = t.queryAll("SELECT json FROM rules") { ConfigCodec.ruleFromJson(it.getString(0)) }
+            val limits = ConfigCheck.limits(count + added.destinations.size, old + added.rules)
+            // Pattern length is per rule, already checked above for the incoming rules.
+            if (limits.any { it.kind != ProblemKind.REGEX_TOO_LONG }) throw SetupLinkException(Reason.TOO_LARGE)
+        }
+
+        db.read(::checkTotals)
+        val sealed = added.destinations.map { seal(it) }
+        val rules = added.rules.map { it.id to ConfigCodec.ruleToJson(it) }
+        if (added.rules.any { it.enabled }) startForwarding()
+        db.transaction { t ->
+            checkTotals(t)
+            added.destinations.forEachIndexed { i, d ->
+                t.change("""INSERT INTO destinations (id, position, sealed, incomplete)
+                    SELECT ?, IFNULL(MAX(position), 0) + 1, ?, ? FROM destinations""",
+                    d.id, sealed[i], if (d.id in added.incompleteIds) 1 else 0)
+            }
+            rules.forEach { (id, json) ->
+                t.change("INSERT INTO rules (id, position, json) SELECT ?, IFNULL(MAX(position), 0) + 1, ? FROM rules", id, json)
+            }
+        }
+        notifyRules()
     }
 
     /** Adds [r] at the end, or updates it in place. */

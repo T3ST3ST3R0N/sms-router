@@ -31,6 +31,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ui.SetupActivity" android:exported="false" />
+        <activity android:name=".ui.ImportActivity" android:exported="true" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="smsrouter" android:host="setup" android:pathPrefix="/v" />
+            </intent-filter>
+        </activity>
         <activity android:name=".ui.RulesActivity" android:exported="false" />
         <!-- The editors handle rotation themselves, so that typed text is not lost. -->
         <activity android:name=".ui.RuleEditActivity" android:exported="false"
