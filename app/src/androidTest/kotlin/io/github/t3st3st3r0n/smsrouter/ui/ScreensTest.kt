@@ -16,6 +16,8 @@ import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.core.*
 import io.github.t3st3st3r0n.smsrouter.data.*
 import io.github.t3st3st3r0n.smsrouter.send.*
+import io.github.t3st3st3r0n.smsrouter.health.Health
+import io.github.t3st3st3r0n.smsrouter.health.Trouble
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.FutureTask
@@ -201,6 +203,33 @@ class ScreensTest {
         await { dialog() == screen.getString(R.string.confirm_delete_destination, 1) }
         assertEquals(1, app.messages.counts().waiting)
         assertEquals(1, app.config.load().destinations.size)
+    }
+
+    @Test fun discardNeedsConfirmationAndKeepsOtherFailures() {
+        seed()
+        delivery(true)
+        val second = TestStorage.sms("Another invented parcel", System.currentTimeMillis())
+        app.messages.acceptBroadcast(second)
+        app.messages.finishEvaluation(second.id, listOf(RuleResult(rule, Outcome.MATCHED, emptyList())))
+        app.messages.markFailed(app.messages.due(System.currentTimeMillis()).single().id, "400")
+        open(LogActivity::class.java)
+        click("discard0")
+        await { dialog() != null }
+        assertEquals(2, app.messages.counts().failed)
+        accept()
+        await { app.messages.counts().failed == 1 }
+        assertEquals(1, app.messages.recentSms().size)
+    }
+
+    @Test fun acknowledgeDamagePreservesRecoveryGuard() {
+        val at = System.currentTimeMillis()
+        Settings.databaseDamagedAt = at
+        open(SettingsActivity::class.java)
+        click("acknowledge")
+        await { Trouble.DATABASE_DAMAGE !in Health.check(app, at).troubles }
+        assertEquals(at, Settings.databaseDamagedAt)
+        Settings.databaseDamagedAt = at + 1
+        assertTrue(Trouble.DATABASE_DAMAGE in Health.check(app, at + 1).troubles)
     }
 
     @Test fun everyStringExistsInPersian() {
