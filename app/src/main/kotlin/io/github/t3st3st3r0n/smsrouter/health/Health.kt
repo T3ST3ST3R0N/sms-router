@@ -85,7 +85,7 @@ object Health {
         if (config.rules().any { it.enabled && it.source == Source.NOTIFICATION } && !listenerAllowed(c)) {
             add(Trouble.NOTIFICATION_ACCESS, R.string.listener_access)
         }
-        if (Settings.databaseDamagedAt > 0) {
+        if (Settings.databaseDamagedAt > 0 && Settings.databaseDamagedAt != Settings.acknowledgedDamageAt) {
             problems[Trouble.DATABASE_DAMAGE] = c.getString(R.string.damage,
                 DateFormat.getDateTimeInstance().format(Date(Settings.databaseDamagedAt)), Settings.replacedCopies)
         }

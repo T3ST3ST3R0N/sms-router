@@ -301,6 +301,25 @@ class MessageStore(private val db: Db) {
         d.queryAll("SELECT COALESCE(MAX(id), 0) FROM log WHERE kind = '${LogLine.FAILED}'") { it.getLong(0) }.single()
     }
 
+    fun waitingFor(id: String) = db.read { d ->
+        d.queryAll("SELECT COUNT(*) FROM deliveries WHERE destination_id = ? AND state = 'WAITING'", id) {
+            it.getInt(0)
+        }.single()
+    }
+
+    /** Failures can outlive the rolling log. Keep the retry action available for every failure. */
+    fun failures() = db.read { d ->
+        d.queryAll("SELECT id, last_result, destination_id FROM deliveries WHERE state = 'FAILED' ORDER BY id DESC") {
+            Triple(it.getLong(0), it.getString(1).orEmpty(), it.getString(2))
+        }
+    }
+
+    fun recentSms() = db.read { d ->
+        d.queryAll("SELECT $MESSAGE FROM messages m WHERE source = 'SMS' ORDER BY received_at DESC LIMIT 20") {
+            message(it, 0)
+        }
+    }
+
     fun counts(): Counts = db.read { d ->
         d.queryAll(
             """SELECT (SELECT COUNT(*) FROM deliveries WHERE state = 'WAITING'),
@@ -351,6 +370,19 @@ class MessageStore(private val db: Db) {
                 at, destinationId, at, System.currentTimeMillis() + RetryPolicy.LONGEST_MS,
             )
         }
+    }
+
+    /** Explicit discard after confirmation. Never touch another delivery or an unfinished evaluation. */
+    fun discardFailure(id: Long) {
+        val erased = db.transaction { t ->
+            val messageId = t.queryAll("SELECT message_id FROM deliveries WHERE id = ? AND state = 'FAILED'", id) {
+                it.getString(0)
+            }.singleOrNull() ?: return@transaction false
+            t.change("DELETE FROM deliveries WHERE id = ? AND state = 'FAILED'", id)
+            t.change("""DELETE FROM messages WHERE id = ? AND evaluated = 1 AND NOT EXISTS
+                (SELECT 1 FROM deliveries WHERE message_id = ?)""", messageId, messageId) > 0
+        }
+        if (erased) db.eraseOldPages()
     }
 
     /** Makes a failed delivery wait again, as if it was new. */
