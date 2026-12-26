@@ -3,6 +3,10 @@ package io.github.t3st3st3r0n.smsrouter.send
 import android.app.job.*
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build.VERSION.SDK_INT
 import kotlin.concurrent.thread
 
 class SendJob : JobService() {
@@ -24,14 +28,29 @@ class SendJob : JobService() {
     companion object {
         private const val ID = 4
 
+        fun networkRequest() = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+
+        internal fun build(c: Context, delayMs: Long, expedite: Boolean = true): JobInfo {
+            val builder = JobInfo.Builder(ID, ComponentName(c, SendJob::class.java))
+            if (SDK_INT >= 28) builder.setRequiredNetwork(networkRequest())
+            if (SDK_INT >= 31 && delayMs == 0L && expedite) builder.setExpedited(true)
+            else builder.setMinimumLatency(delayMs)
+            return builder.build()
+        }
+
         fun schedule(c: Context, delayMs: Long?) {
             val scheduler = c.getSystemService(JobScheduler::class.java)!!
             if (delayMs == null) {
                 scheduler.cancel(ID)
             } else {
-                scheduler.schedule(JobInfo.Builder(ID, ComponentName(c, SendJob::class.java))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setMinimumLatency(delayMs).build())
+                // On Oreo an unconstrained job would otherwise loop while the phone is offline.
+                val delay = if (SDK_INT < 28 && delayMs == 0L &&
+                    c.getSystemService(ConnectivityManager::class.java)!!.activeNetwork == null) 60000L else delayMs
+                val result = scheduler.schedule(build(c, delay))
+                if (SDK_INT >= 31 && delay == 0L && result == JobScheduler.RESULT_FAILURE) {
+                    scheduler.schedule(build(c, delay, expedite = false))
+                }
             }
         }
     }
