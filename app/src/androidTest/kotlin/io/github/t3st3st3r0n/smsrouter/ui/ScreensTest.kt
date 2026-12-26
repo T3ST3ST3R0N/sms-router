@@ -298,6 +298,22 @@ class ScreensTest {
         assertTrue("the user cannot tell which SMS failed", texts.any { "+15550100" in it })
     }
 
+    @Test fun phoneNumberIsNotReversedInPersian() {
+        seed()
+        delivery(true)
+        Screen.overrideConfig = Configuration().apply { setLocale(Locale("fa")) }
+        open(LogActivity::class.java)
+        val found = ArrayList<View>()
+        ui {
+            screen.page.findViewsWithText(found, "+15550100", View.FIND_VIEWS_WITH_TEXT)
+            assertEquals("the failure and its log line", 2, found.size)
+            for (view in found.map { it as TextView }) {
+                val plus = view.text.indexOf('+')
+                assertTrue(view.layout.getPrimaryHorizontal(plus) < view.layout.getPrimaryHorizontal(plus + 4))
+            }
+        }
+    }
+
     @Test fun everyStringExistsInPersian() {
         val names = R.string::class.java.fields.filter { it.type == Int::class.javaPrimitiveType }
         val fa = app.createConfigurationContext(Configuration().apply { setLocale(Locale("fa")) })

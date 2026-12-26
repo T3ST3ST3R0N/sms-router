@@ -18,7 +18,7 @@ class LogActivity : Screen() {
                 val result = failure.result
                 card {
                     heading(R.string.failed)
-                    label(failure.sender, 17, R.color.ink, true)
+                    label(isolated(failure.sender), 17, R.color.ink, true)
                     label(DateFormat.getDateTimeInstance().format(Date(failure.receivedAt)))
                     destinations[failure.destinationId]?.let { label(it.name) }
                     label(reason(result))
@@ -51,7 +51,7 @@ class LogActivity : Screen() {
                     LogLine.RETRY -> R.string.waiting
                     else -> R.string.failed
                 })
-                label(line.sender, 15, R.color.ink)
+                label(isolated(line.sender), 15, R.color.ink)
                 label(DateFormat.getDateTimeInstance().format(Date(line.at)))
                 label(when (line.kind) {
                     LogLine.ERROR -> getString(R.string.rule_issue_detail, line.detail.substringBeforeLast(": Regex")

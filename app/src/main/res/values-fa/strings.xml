@@ -40,7 +40,7 @@
     <string name="needs_attention">نیاز به بررسی</string>
     <string name="no_rules">هیچ قانون فعالی وجود ندارد</string>
     <string name="overview">نمای کلی</string>
-    <string name="waiting_count">در انتظار: %1$d · ناموفق: %2$d</string>
+    <string name="waiting_count">در انتظار: %1$d، ناموفق: %2$d</string>
     <string name="last_sent">آخرین ارسال: %1$s</string>
     <string name="never">هرگز</string>
     <string name="allow_sms">دادن دسترسی پیامک</string>

@@ -168,6 +168,9 @@ abstract class Screen : Activity() {
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
 
+    /** Keeps the plus of a phone number on its left in Persian. A name keeps its own direction. */
+    protected fun isolated(value: String) = "\u2068$value\u2069"
+
     protected fun heading(res: Int) = label(getString(res), 19, R.color.ink, true)
 
     protected fun button(value: String, key: String, primary: Boolean = false, onClick: () -> Unit) =
