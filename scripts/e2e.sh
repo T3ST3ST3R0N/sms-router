@@ -52,3 +52,58 @@ until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
 adb shell input keyevent 82
 check_launched
 check_sms SampleThree
+
+serviceReturnsAfterReboot() {
+    adb shell am broadcast -n "$app/.DebugReceiver" --ez keepAlive true
+    wait_foreground
+    adb reboot
+    adb wait-for-device
+    until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
+    adb shell input keyevent 82
+    wait_foreground
+}
+wait_foreground() {
+    for i in {1..45}; do
+        if adb shell dumpsys activity services "$app/.send.KeepAliveService" | grep -q 'isForeground=true'; then return; fi
+        sleep 1
+    done
+    return 1
+}
+wait_status() {
+    for i in {1..40}; do
+        if adb shell am broadcast -n "$app/.DebugReceiver" --ez status true | grep -Eq "$1"; then return; fi
+        sleep 1
+    done
+    return 1
+}
+queued_batch() {
+    local group=$1 network=$2
+    # The server records a POST before the client receives its 204. Do not cut
+    # the connection to the preceding sample until Android has stored success.
+    wait_status 'pending=0 waiting=0 failed=0 '
+    adb shell svc wifi disable
+    adb shell svc data disable
+    wait_status 'network=offline'
+    for i in 1 2 3; do adb emu sms send "15550100" "Sample$group$i"; done
+    wait_status 'network=offline .*waiting=3 '
+    if grep -q "^Sample$group" "$out"; then return 1; fi
+    adb shell svc data enable
+    wait_status "network=$network "
+    adb shell cmd jobscheduler run -f "$app" 2
+    wait_status "network=$network .*pending=0 waiting=0 failed=0 "
+    sleep 12
+    wait_status "network=$network "
+    for i in 1 2 3; do test "$(grep -Fxc "Sample$group$i" "$out")" = 1; done
+}
+queued_batch Offline '(validated|unvalidated)'
+serviceReturnsAfterReboot
+# Use a closed port, including the fallback probe. Also check the actual network capability.
+for key in http_url https_url fallback_url other_fallback_urls; do
+    scheme=http
+    if [ "$key" = https_url ]; then scheme=https; fi
+    adb shell settings put global "captive_portal_$key" "$scheme://127.0.0.1:1/"
+done
+adb shell settings put global captive_portal_mode 1
+queued_batch Blocked unvalidated
+# A retry of any earlier sample would also fail the run.
+test "$(wc -l < "$out")" = 10

@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">SMS Router</string>
     <string name="http_warning">HTTP sends messages and credentials without encryption. Anyone on the network path can read or change them and the server response. Use HTTPS if possible.</string>
+    <string name="running">Always running</string>
+    <string name="problems">Problems</string>
+    <string name="running_info">Watching for network changes. Tap to manage this notification.</string>
 </resources>

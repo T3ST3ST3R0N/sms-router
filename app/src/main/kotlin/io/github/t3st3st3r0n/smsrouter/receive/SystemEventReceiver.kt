@@ -1,5 +1,6 @@
 package io.github.t3st3st3r0n.smsrouter.receive
 
+import io.github.t3st3st3r0n.smsrouter.send.KeepAlive
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,9 @@ class SystemEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as App
         background {
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                KeepAlive.apply(app)
+            }
             try {
                 if (intent.action == Intent.ACTION_TIME_CHANGED) {
                     val newest = try {

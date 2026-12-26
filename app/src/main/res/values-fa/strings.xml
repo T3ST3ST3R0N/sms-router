@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">SMS Router</string>
     <string name="http_warning">با HTTP پیام‌ها و اطلاعات ورود بدون رمزگذاری فرستاده می‌شوند. هر کسی در مسیر شبکه می‌تواند آن‌ها و پاسخ سرور را بخواند یا تغییر دهد. اگر ممکن است از HTTPS استفاده کنید.</string>
+    <string name="running">همیشه فعال</string>
+    <string name="problems">مشکلات</string>
+    <string name="running_info">در حال بررسی تغییرات شبکه. برای مدیریت این اعلان ضربه بزنید.</string>
 </resources>

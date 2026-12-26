@@ -34,6 +34,10 @@ object Settings {
         get() = prefs.getBoolean("keepAlive", false)
         set(v) = save("keepAlive", v)
 
+    var serviceRefused: Boolean
+        get() = prefs.getBoolean("serviceRefused", false)
+        set(v) = save("serviceRefused", v)
+
     var keepSentDays: Int
         get() = prefs.getInt("keepSentDays", 7)
         set(v) = save("keepSentDays", v)
