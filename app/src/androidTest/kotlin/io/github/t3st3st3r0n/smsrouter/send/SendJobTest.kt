@@ -25,4 +25,10 @@ class SendJobTest {
             assertFalse(SendJob.build(context, 10000).isExpedited)
         }
     }
+
+    @Test fun jobAcceptsVpn() {
+        if (SDK_INT < 28) return
+        // NetworkRequest.Builder adds this by default. Android itself removes it for setRequiredNetworkType.
+        assertFalse(SendJob.networkRequest().hasCapability(NET_CAPABILITY_NOT_VPN))
+    }
 }
