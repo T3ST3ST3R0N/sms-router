@@ -74,6 +74,12 @@ class MessageStore(private val db: Db) {
     /** A row of the table `seen`. The inbox times are null until an inbox row claims it. */
     private class SeenRow(val id: Long, val seen: Seen, val inboxTimes: InboxRow?)
 
+    /** Notification updates use the system key, never SMS sender and timestamp matching. */
+    internal fun acceptNotification(m: Message) {
+        require(m.source == Source.NOTIFICATION)
+        db.transaction { insert(it, m, m.id, byInbox = false) }
+    }
+
     /** Stores [m], or returns false if it was seen before. */
     fun acceptBroadcast(m: Message): Boolean = db.transaction { t ->
         val key = SeenMatcher.key(m.sender, m.body)

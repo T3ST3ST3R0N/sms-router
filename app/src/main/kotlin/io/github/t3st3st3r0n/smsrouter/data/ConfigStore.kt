@@ -13,7 +13,13 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Saving throws [SecretsException] if a destination could not be encrypted. Then nothing was saved.
  */
-class ConfigStore(private val db: Db, private val secrets: Secrets, private val inboxTime: () -> Long? = { null }) {
+class ConfigStore(private val db: Db, private val secrets: Secrets, private val inboxTime: () -> Long? = { null },
+                  private val rulesChanged: ((List<Rule>) -> Unit)? = null) {
+    private fun notifyRules() {
+        // The configuration is already committed. A vendor component failure must not block SMS.
+        runCatching { rulesChanged?.invoke(rules()) }
+    }
+
     /** Destinations that a caller may not know about, because they could not be read at least once. */
     private val everLost: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -76,6 +82,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
                 t.change("INSERT INTO rules (id, position, json) SELECT ?, IFNULL(MAX(position), 0) + 1, ? FROM rules", r.id, json)
             }
         }
+        notifyRules()
     }
 
     /** Adds [d] at the end, or updates it in place. It counts as complete from now on. */
@@ -96,6 +103,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
     /** Its deliveries stay, because they have their own template. */
     fun deleteRule(id: String) {
         db.transaction { it.change("DELETE FROM rules WHERE id = ?", id) }
+        notifyRules()
     }
 
     /** Keeps waiting deliveries as visible failures. */
@@ -134,6 +142,7 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
                 t.change("INSERT INTO rules (id, position, json) VALUES (?, ?, ?)", id, i, json)
             }
         }
+        notifyRules()
         db.eraseOldPages()
     }
 
