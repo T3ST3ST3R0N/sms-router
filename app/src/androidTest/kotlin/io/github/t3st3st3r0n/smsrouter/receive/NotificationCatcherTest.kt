@@ -28,8 +28,8 @@ class NotificationCatcherTest {
         val n = Notification.Builder(context, "samples").setContentTitle(title).setContentText(text).build()
         n.flags = flags
         if (big != null) n.extras.putCharSequence(Notification.EXTRA_BIG_TEXT, big)
-        return StatusBarNotification(pkg, pkg, id, null, Process.myUid(), Process.myPid(), n,
-            Process.myUserHandle(), null, 1234L)
+        return StatusBarNotification(pkg, pkg, id, null, Process.myUid(), Process.myPid(), 0, n,
+            Process.myUserHandle(), 1234L)
     }
 
     @Test fun offByDefault() {
