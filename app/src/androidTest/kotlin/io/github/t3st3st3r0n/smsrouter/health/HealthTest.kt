@@ -149,7 +149,12 @@ class HealthTest {
         dismiss.send()
         nm.cancel(alert.tag, alert.id)
         awaitCount(0)
-        Thread.sleep(500)
+        // Android delivers the broadcast later, on a slow phone much later.
+        repeat(200) {
+            if (Trouble.entries.any { Settings.dismissedAlert(it.name) != null }) return
+            Thread.sleep(50)
+        }
+        fail("The dismissal was not stored")
     }
 
     @Test fun dismissedAlertStaysAwayUntilTheProblemReturns() {
