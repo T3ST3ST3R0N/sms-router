@@ -488,7 +488,7 @@ class ScreensTest {
 
     private fun checkFit(view: View, width: Int) {
         if (view.visibility != View.VISIBLE) return
-        val title = "${screen.javaClass.simpleName} ${view.tag} ${(view as? TextView)?.text}"
+        val title = "${screen.javaClass.simpleName} ${view.javaClass.simpleName} ${view.tag}"
         assertTrue(title, view.left >= 0 && view.right <= width + 1)
         if (view.isClickable && view !is ScrollView) {
             val target = (48 * screen.resources.displayMetrics.density).toInt()

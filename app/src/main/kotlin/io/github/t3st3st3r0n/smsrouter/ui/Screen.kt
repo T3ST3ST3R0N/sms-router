@@ -91,6 +91,7 @@ abstract class Screen : Activity() {
         }
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
         if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT < 35) window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.setDecorFitsSystemWindows(false)
             root.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or

@@ -247,4 +247,5 @@
     <string name="sim_line">سیم‌کارت %1$d</string>
     <string name="app_info">اطلاعات برنامه</string>
     <string name="restricted">در بخش مجوزها، پیامک را مجاز کنید. اگر مسدود بود، از منوی اطلاعات برنامه، تنظیمات محدودشده را مجاز کنید.</string>
+    <string name="history">سابقه ارسال</string>
 </resources>

@@ -247,4 +247,5 @@
     <string name="sim_line">SIM %1$d</string>
     <string name="app_info">App info</string>
     <string name="restricted">Open Permissions and allow SMS. If blocked, open the menu in App info and allow restricted settings.</string>
+    <string name="history">Delivery history</string>
 </resources>

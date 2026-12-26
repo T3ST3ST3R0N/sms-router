@@ -11,7 +11,8 @@ import java.util.Date
 import kotlin.math.abs
 
 internal class Event(val at: Long, val kind: String, val sender: String, val detail: String,
-                     val target: String?, val next: Long = 0, val failure: MessageStore.Failure? = null)
+                     val target: String?, val next: Long = 0, val failure: MessageStore.Failure? = null,
+                     val history: List<Event> = emptyList())
 internal class BranchState(val id: String, val waiting: Int, val sent: Long?, val next: Long)
 internal class ActivityLog(val events: List<Event>, val branches: Map<String, BranchState>)
 
@@ -19,7 +20,7 @@ internal class ActivityLog(val events: List<Event>, val branches: Map<String, Br
 internal fun App.activityLog(home: Boolean): ActivityLog {
     val failed = if (home) emptyList() else messages.failures()
     return db.read { db ->
-        val branches = db.queryAll(
+        val branches = if (!home) emptyList() else db.queryAll(
             """SELECT destination_id, SUM(state = 'WAITING'), MAX(sent_at),
                 MIN(CASE WHEN state = 'WAITING' THEN next_at END)
                 FROM deliveries GROUP BY destination_id"""
@@ -27,20 +28,31 @@ internal fun App.activityLog(home: Boolean): ActivityLog {
         val events = db.queryAll(
             """SELECT l.at, l.kind, l.sender, l.detail, d.destination_id, l.delivery_id
                 FROM log l LEFT JOIN deliveries d ON d.id = l.delivery_id ORDER BY l.id DESC LIMIT 100"""
-        ) { it.getString(5) to Event(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4)) }
+        ) { cursor ->
+            val id = if (cursor.isNull(5)) null else cursor.getLong(5)
+            id to Event(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4))
+        }
+        val attempts = events.groupBy({ it.first }, { it.second })
         val waiting = db.queryAll(
             """SELECT d.id, m.received_at, m.sender, d.last_result, d.destination_id, d.next_at
                 FROM deliveries d JOIN messages m ON m.id = d.message_id
                 WHERE d.state = 'WAITING' ORDER BY m.received_at DESC LIMIT 100"""
-        ) { it.getString(0) to Event(it.getLong(1), LogLine.RETRY, it.getString(2), it.getString(3).orEmpty(),
-            it.getString(4), it.getLong(5)) }
-        val pending = waiting.mapTo(hashSetOf()) { it.first }
-        val list = events.filterNot { it.first in pending && it.second.kind == LogLine.RETRY && home }
-            .map { it.second }.toMutableList()
-        list.addAll(waiting.map { it.second })
+        ) {
+            val id = it.getLong(0)
+            id to Event(it.getLong(1), LogLine.RETRY, it.getString(2), it.getString(3).orEmpty(),
+                it.getString(4), it.getLong(5), history = attempts[id].orEmpty())
+        }
+        // A live delivery owns its attempts. Never infer identity from sender or time.
+        val live = waiting.mapTo(hashSetOf()) { it.first }
+        val list = waiting.mapTo(mutableListOf()) { it.second }
         // Keep every actionable failure even if its event is outside the rolling history.
-        if (!home) for (f in failed) {
-            list.add(Event(f.receivedAt, LogLine.FAILED, f.sender, f.result, f.destinationId, failure = f))
+        for (f in failed) {
+            live.add(f.id)
+            list.add(Event(f.receivedAt, LogLine.FAILED, f.sender, f.result, f.destinationId,
+                failure = f, history = attempts[f.id].orEmpty()))
+        }
+        for ((id, event) in events) {
+            if (id == null || id !in live) list.add(event)
         }
         ActivityLog(list.sortedByDescending { it.at }, branches.associateBy { it.id })
     }
@@ -86,6 +98,8 @@ abstract class DeliveryList : Screen() {
         val today = date.format(Date())
         var previous = ""
         var index = 0
+        var waitingIndex = 0
+        var focused = false
         if (events.isEmpty()) label(getString(R.string.empty_log), 14).pad(20, 12)
         for (event in events) {
             val day = date.format(Date(event.at))
@@ -99,7 +113,7 @@ abstract class DeliveryList : Screen() {
                 LogLine.RETRY -> R.drawable.ic_wait to R.color.wait
                 else -> R.drawable.ic_x to R.color.danger
             }
-            row {
+            val entry = row {
                 add(ImageView(this).apply { setImageDrawable(graphic(icon, color)) })
                 gap(14)
                 column {
@@ -109,12 +123,32 @@ abstract class DeliveryList : Screen() {
                         label(clock.format(Date(event.at)), 13)
                     }.gravity = Gravity.TOP
                     label(result(event, names[event.target]), 14, if (color == R.color.accent) R.color.muted else color)
+                    if (actions != null && event.history.isNotEmpty()) {
+                        val key = if (event.failure != null) "history$index" else "waitingHistory${waitingIndex++}"
+                        section(R.string.history, key, false) {
+                            for (attempt in event.history) {
+                                val time = Date(attempt.at)
+                                label(isolated(attempt.sender), 15, R.color.ink, true)
+                                label(date.format(time) + " · " + clock.format(time), 13)
+                                label(result(attempt, names[attempt.target]), 14)
+                            }
+                        }
+                    }
                     if (event.failure != null && actions != null) actions(event.failure, index++)
                 }.flex()
             }.apply {
                 gravity = Gravity.TOP
                 pad(20, 13)
                 if (color == R.color.danger) setBackgroundColor(getColor(R.color.failure))
+            }
+            if (!focused && event.failure != null && event.target == itemId) {
+                focused = true
+                entry.addOnLayoutChangeListener { view, _, top, _, _, _, _, _, _ ->
+                    if (view.tag == null) {
+                        view.tag = "reviewed"
+                        (page.parent as android.widget.ScrollView).scrollTo(0, top)
+                    }
+                }
             }
             divider()
         }
