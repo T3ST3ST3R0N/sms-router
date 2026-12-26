@@ -137,7 +137,7 @@ abstract class Screen : Activity() {
         footer.removeAllViews()
         if (tab) inside(footer) { column { navigation() } }
         if (this !is HomeActivity) row {
-            if (!tab) iconButton(R.drawable.ic_back, R.string.back, "back") { leave() }.setPaddingRelative(0, dp(12), dp(24), dp(12))
+            if (!tab) iconButton(R.drawable.ic_back, R.string.back, "back") { leave() }.atEdge(start = true)
             label(getString(title), 22, R.color.ink, true).flex()
         }.apply {
             minimumHeight = dp(60)
@@ -276,6 +276,13 @@ abstract class Screen : Activity() {
             background = null
             setOnClickListener { click() }
         }).apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
+
+    /** Draws the icon at the edge of its touch area, in line with the text above and below. */
+    protected fun ImageButton.atEdge(start: Boolean) {
+        // Not setPaddingRelative: the sides were sometimes swapped in Persian.
+        val left = start != (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        setPadding(if (left) 0 else dp(24), dp(12), if (left) dp(24) else 0, dp(12))
+    }
 
     protected fun section(title: Int, key: String, expanded: Boolean, draw: () -> Unit) {
         lateinit var content: LinearLayout

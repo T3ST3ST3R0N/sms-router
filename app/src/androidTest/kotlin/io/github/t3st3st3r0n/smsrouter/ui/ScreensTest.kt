@@ -423,6 +423,35 @@ class ScreensTest {
         }
     }
 
+    @Test fun iconsAndChoicesKeepToTheRightInPersian() {
+        seed()
+        val wrong = ArrayList<String>()
+        for (round in 1..2) for (mode in listOf("dark", "light")) {
+            configure("en", mode, false)
+            open(GroupActivity::class.java, rule.id)
+            configure("fa", mode, false)
+            open(GroupActivity::class.java, rule.id)
+            fun check(state: String) {
+                val back = view("back")
+                val choice = view("mode") as Spinner
+                val item = choice.selectedView
+                val sides = "$round $mode $state: back ${back.paddingLeft} ${back.paddingRight}, choice " +
+                    "${choice.paddingLeft} ${choice.paddingRight}, item ${item.left} ${item.right} of ${choice.width}, " +
+                    "direction ${choice.layoutDirection}"
+                if (back.paddingRight != 0 || choice.width - item.right > choice.width / 20) wrong += sides
+            }
+            ui {
+                check("opened")
+                val root = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, 1080, 2340)
+                check("resized")
+            }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
     @Test fun failedDeliveryShowsWhoSentIt() {
         seed()
         delivery(true)

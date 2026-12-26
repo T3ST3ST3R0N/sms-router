@@ -76,7 +76,7 @@ class HomeActivity : DeliveryList() {
                     label(getString(R.string.app_name), 19, R.color.white, true).flex()
                     iconButton(R.drawable.ic_set, R.string.settings, "settings", R.color.white) {
                         go(SettingsActivity::class.java)
-                    }.setPaddingRelative(dp(24), dp(12), 0, dp(12))
+                    }.atEdge(start = false)
                 }.minimumHeight = dp(52)
                 gap(8)
                 label(status, 25, R.color.white, true).tag = "status"

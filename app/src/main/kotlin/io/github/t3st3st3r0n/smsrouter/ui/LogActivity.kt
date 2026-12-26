@@ -24,7 +24,7 @@ class LogActivity : DeliveryList() {
                         if (failure.result == MessageStore.RULE) confirm(getString(R.string.unchecked_warning), retry)
                         else retry()
                     }.flex(1.5f)
-                    gap(6)
+                    gap(20)
                     action(R.string.delete, "discard$index") {
                         confirm(getString(R.string.confirm_discard)) {
                             async(work = {
