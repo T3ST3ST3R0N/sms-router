@@ -15,6 +15,7 @@ wait_status() {
         sleep 1
     done
     echo "Expected $1, got $status" >&2
+    adb shell dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo.*(WIFI|CELLULAR)" | cut -c1-90 || true
     return 1
 }
 adb install -g "previous/$apk"
@@ -33,6 +34,7 @@ test ! -s "$out"
 adb emu sms send 15550100 SampleOne
 wait_status 'network=offline .*pending=0 waiting=4 failed=0 '
 adb shell svc data enable
+adb shell svc wifi enable
 wait_status 'network=(validated|unvalidated) '
 adb shell cmd jobscheduler run -f "$app" 2
 wait_status 'pending=0 waiting=0 failed=0 '
