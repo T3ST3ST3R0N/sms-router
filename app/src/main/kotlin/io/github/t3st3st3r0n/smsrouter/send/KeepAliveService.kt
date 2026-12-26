@@ -24,13 +24,25 @@ object KeepAlive {
         .putExtra(SystemSettings.EXTRA_APP_PACKAGE, c.packageName)
         .putExtra(SystemSettings.EXTRA_CHANNEL_ID, RUNNING)
 
+    /** True from startForeground until the service is told to stop. Guarded by this object. */
+    internal var foreground = false
+
+    /**
+     * Android crashes the app if a service is stopped between startForegroundService and startForeground. So a service
+     * that is still starting is not stopped here: it reads the switch itself once it is in the foreground.
+     */
+    @Synchronized
     fun apply(c: Context) {
         val intent = Intent(c, KeepAliveService::class.java)
         try {
             if (Settings.keepAlive) {
-                c.startForegroundService(intent) ?: refused(true)
+                // A plain start makes no new promise to call startForeground, so it can be stopped at any time.
+                (if (foreground) c.startService(intent) else c.startForegroundService(intent)) ?: refused(true)
             } else {
-                c.stopService(intent)
+                if (foreground) {
+                    foreground = false
+                    c.stopService(intent)
+                }
                 refused(false)
             }
         } catch (_: RuntimeException) {
@@ -55,10 +67,7 @@ class KeepAliveService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.keepAlive) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // First, even if the switch is off again by now: see KeepAlive.apply.
         try {
             KeepAlive.channels(this)
             val settings = PendingIntent.getActivity(this, 0, KeepAlive.hideNotificationIntent(this),
@@ -68,20 +77,30 @@ class KeepAliveService : Service() {
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(getString(R.string.running_info))
                 .setOngoing(true).setContentIntent(settings).build())
+            synchronized(KeepAlive) {
+                KeepAlive.foreground = Settings.keepAlive
+                if (!KeepAlive.foreground) {
+                    // With the id, a start that arrived in the meantime keeps the service.
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+            }
             if (!registered) {
                 network.registerDefaultNetworkCallback(callback)
                 registered = true
             }
             KeepAlive.refused(false)
         } catch (_: RuntimeException) {
-            KeepAlive.refused(true)
-            stopSelf()
+            KeepAlive.refused(Settings.keepAlive)
+            synchronized(KeepAlive) { KeepAlive.foreground = false }
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        synchronized(KeepAlive) { KeepAlive.foreground = false }
         if (registered) runCatching { network.unregisterNetworkCallback(callback) }
         super.onDestroy()
     }

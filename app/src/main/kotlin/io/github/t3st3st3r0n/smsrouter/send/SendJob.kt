@@ -28,8 +28,14 @@ class SendJob : JobService() {
     companion object {
         private const val ID = 4
 
+        /**
+         * Like NETWORK_TYPE_ANY, but without VALIDATED. The builder demands NOT_VPN and NOT_RESTRICTED by default, and
+         * JobInfo removes both too: with them, the job would never run while a VPN is on.
+         */
         fun networkRequest() = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED).build()
 
         internal fun build(c: Context, delayMs: Long, expedite: Boolean = true): JobInfo {
             val builder = JobInfo.Builder(ID, ComponentName(c, SendJob::class.java))
