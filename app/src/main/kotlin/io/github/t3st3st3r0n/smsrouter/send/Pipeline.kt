@@ -6,6 +6,7 @@ import io.github.t3st3st3r0n.smsrouter.App
 import java.util.concurrent.*
 
 object Pipeline {
+    private val healthWorker = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     private var runner: Runner? = null
 
@@ -43,6 +44,10 @@ object Pipeline {
                 if (!fromJob || delay != null) SendJob.schedule(app, delay)
             }
             result
-        }, worker)
+        }, worker).whenComplete { _, _ ->
+            healthWorker.execute {
+                runCatching { io.github.t3st3st3r0n.smsrouter.health.Health.refresh(app) }
+            }
+        }
     }
 }

@@ -13,7 +13,9 @@ class SendJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread(name = "send-job") {
             val retry = try {
-                Pipeline.fromJob(this)
+                if (params.jobId == HEALTH) {
+                    io.github.t3st3st3r0n.smsrouter.health.Health.refresh(application as io.github.t3st3st3r0n.smsrouter.App)
+                } else Pipeline.fromJob(this)
                 false
             } catch (_: Exception) {
                 true
@@ -27,6 +29,15 @@ class SendJob : JobService() {
 
     companion object {
         private const val ID = 4
+        private const val HEALTH = 5
+
+        // This wakeup must also run when the phone has no network.
+        internal fun scheduleHealth(c: Context, delay: Long?) {
+            val scheduler = c.getSystemService(JobScheduler::class.java)!!
+            if (delay == null) scheduler.cancel(HEALTH)
+            else scheduler.schedule(JobInfo.Builder(HEALTH, ComponentName(c, SendJob::class.java))
+                .setMinimumLatency(delay).setOverrideDeadline(delay).build())
+        }
 
         /**
          * Like NETWORK_TYPE_ANY, but without VALIDATED. The builder demands NOT_VPN and NOT_RESTRICTED by default, and

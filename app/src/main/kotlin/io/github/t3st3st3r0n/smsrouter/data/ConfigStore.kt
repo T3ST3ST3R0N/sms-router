@@ -36,6 +36,10 @@ class ConfigStore(private val db: Db, private val secrets: Secrets, private val 
     /** Destinations that cannot be decrypted. The user can enter them again, or they may come back by themselves. */
     fun lostDestinationIds(): List<String> = db.read(::stored).filter { open(it) == null }.map { it.id }
 
+    internal fun hasIncomplete() = db.read { t ->
+        t.queryAll("SELECT 1 FROM destinations WHERE incomplete = 1 LIMIT 1") { true }.isNotEmpty()
+    }
+
     internal fun rules(): List<Rule> = db.read { t ->
         t.queryAll("SELECT json FROM rules ORDER BY position, rowid") { it.getString(0) }
     }.map(ConfigCodec::ruleFromJson)
