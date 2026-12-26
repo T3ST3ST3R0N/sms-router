@@ -1,7 +1,13 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.view.ViewGroup
@@ -144,6 +150,53 @@ class ImportTest : ScreenFixture() {
         click("exportOptions")
         click("exportSecrets")
         assertEquals(screen.getString(R.string.export_warning), dialog())
+    }
+
+    @Test fun systemDocumentPickersRoundTripTheDefaultExport() {
+        seed(target)
+        // Android 10+ allows an app to create its own private pending download without storage permissions.
+        val resolver = app.contentResolver
+        val uri = if (Build.VERSION.SDK_INT >= 29) {
+            requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "sample-setup.txt")
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }))
+        } else null
+        fun pick(action: String, key: String) {
+            val filter = IntentFilter(action).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addDataType("text/plain")
+            }
+            val result = if (uri == null) Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+                else Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+            val monitor = inst.addMonitor(filter, result, true)
+            try {
+                click(key)
+                await { monitor.hits == 1 }
+                inst.waitForIdleSync()
+            } finally { inst.removeMonitor(monitor) }
+        }
+        try {
+            open(SettingsActivity::class.java)
+            click("exportOptions")
+            pick(Intent.ACTION_CREATE_DOCUMENT, "export")
+            if (uri != null) {
+                await {
+                    runCatching { resolver.openInputStream(uri)!!.use(SetupFile::read).incompleteIds == setOf(d.id) }
+                        .getOrDefault(false)
+                }
+            }
+            open(ImportActivity::class.java)
+            pick(Intent.ACTION_OPEN_DOCUMENT, "file")
+            if (uri != null) {
+                await { screen.getString(R.string.needs_secrets) in contents() }
+                click("cancel")
+            }
+            assertEquals(listOf(target), app.config.load().destinations)
+        } finally {
+            if (uri != null) resolver.delete(uri, null, null)
+        }
     }
 
     @Test fun oversizedFileStopsReadingAndEachReasonHasItsOwnMessage() {

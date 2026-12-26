@@ -804,6 +804,12 @@ class ScreensTest : ScreenFixture() {
                 open(type, if (type == DestinationEditActivity::class.java) d.id else rule.id)
                 val image = ui {
                     val page = screen.page
+                    // A small emulator may only have 320 physical pixels. Match the phone capture at 420 dpi.
+                    if (screen is SetupActivity || screen is ImportActivity) {
+                        page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+                    }
                     assertEquals(if (language == "fa") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR, page.layoutDirection)
                     val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                     page.draw(Canvas(bitmap))

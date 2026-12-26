@@ -18,7 +18,9 @@ class SetupTest : ScreenFixture() {
         open(SettingsActivity::class.java)
         assertTrue(ui { view("guide").isClickable })
         open(SetupActivity::class.java)
-        fun done(key: String) = text("step-$key").contains(screen.getString(R.string.step_done))
+        fun done(key: String) = ui {
+            screen.ready && (view("step-$key") as android.widget.TextView).text == screen.getString(R.string.step_done)
+        }
         assertTrue(done("sms"))
         assertEquals(app.getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled(), done("alerts"))
         assertEquals(app.getSystemService(PowerManager::class.java)!!.isIgnoringBatteryOptimizations(app.packageName),
@@ -27,7 +29,7 @@ class SetupTest : ScreenFixture() {
         assertFalse(done("destination"))
         assertFalse(done("rule"))
         click("confirmVendor")
-        await { ui { screen.ready && done("vendor") } }
+        await { done("vendor") }
         seed()
         open(SetupActivity::class.java)
         assertTrue(done("vendor"))
@@ -49,6 +51,7 @@ class SetupTest : ScreenFixture() {
             val monitor = inst.addMonitor(filter, null, true)
             try {
                 accept()
+                inst.waitForIdleSync()
                 assertEquals(1, monitor.hits)
             } finally { inst.removeMonitor(monitor) }
         }
