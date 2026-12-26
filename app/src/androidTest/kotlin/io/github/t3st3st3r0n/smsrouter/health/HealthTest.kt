@@ -140,4 +140,58 @@ class HealthTest {
             response.verify()
         }
     }
+
+    /** What Android does when the user swipes an alert away. */
+    private fun swipeAway() {
+        val alert = active().single()
+        val dismiss = alert.notification.deleteIntent
+        assertNotNull("the app does not learn that the alert was dismissed", dismiss)
+        dismiss.send()
+        nm.cancel(alert.tag, alert.id)
+        awaitCount(0)
+        // Android delivers the broadcast later, on a slow phone much later.
+        repeat(200) {
+            if (Trouble.entries.any { Settings.dismissedAlert(it.name) != null }) return
+            Thread.sleep(50)
+        }
+        fail("The dismissal was not stored")
+    }
+
+    @Test fun dismissedAlertStaysAwayUntilTheProblemReturns() {
+        val state = HealthState(problems(permitted = false))
+        Alerts.update(c, state)
+        awaitCount(1)
+        swipeAway()
+        Alerts.update(c, state)
+        Thread.sleep(300)
+        awaitCount(0)
+        Alerts.update(c, HealthState(emptyMap()))
+        Alerts.update(c, state)
+        awaitCount(1)
+    }
+
+    @Test fun newFailureIsShownAfterAnEarlierOneWasDismissed() {
+        evaluate()
+        store.markFailed(store.due(now).single().id, "400")
+        Alerts.update(c, Health.inspect(c, now, store, config, permitted = true, exempt = true))
+        awaitCount(1)
+        swipeAway()
+        val next = TestStorage.sms("Second invented sample", now + 1)
+        store.acceptBroadcast(next)
+        store.finishEvaluation(next.id, listOf(RuleResult(rule, Outcome.MATCHED, emptyList())))
+        store.markFailed(store.due(now).single().id, "400")
+        Alerts.update(c, Health.inspect(c, now, store, config, permitted = true, exempt = true))
+        awaitCount(1)
+    }
+
+    @Test fun alertThatWasNotDismissedReturnsAfterReboot() {
+        val state = HealthState(problems(permitted = false))
+        Alerts.update(c, state)
+        awaitCount(1)
+        // A reboot removes notifications without telling the app.
+        nm.cancelAll()
+        awaitCount(0)
+        Alerts.update(c, state)
+        awaitCount(1)
+    }
 }

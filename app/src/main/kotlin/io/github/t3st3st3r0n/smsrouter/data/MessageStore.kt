@@ -296,6 +296,11 @@ class MessageStore(private val db: Db) {
             state.name) { it.getString(0) }.toSet()
     }
 
+    /** Grows with every final failure, also when a delivery that was sent again fails again. */
+    internal fun lastFailure(): Long = db.read { d ->
+        d.queryAll("SELECT COALESCE(MAX(id), 0) FROM log WHERE kind = '${LogLine.FAILED}'") { it.getLong(0) }.single()
+    }
+
     fun counts(): Counts = db.read { d ->
         d.queryAll(
             """SELECT (SELECT COUNT(*) FROM deliveries WHERE state = 'WAITING'),
