@@ -232,6 +232,72 @@ class ScreensTest {
         assertTrue(Trouble.DATABASE_DAMAGE in Health.check(app, at + 1).troubles)
     }
 
+    @Test fun rulesOfADeletedDestinationCanBeRepairedOneByOne() {
+        app.config.replaceAll(Config(listOf(d), listOf(rule.copy(destinationIds = listOf("gone")),
+            rule.copy(id = "r2", destinationIds = listOf("gone")))))
+        open(RuleEditActivity::class.java, rule.id)
+        click("target0")
+        click("save")
+        await { app.config.rules().first { it.id == rule.id }.destinationIds == listOf(d.id) }
+    }
+
+    @Test fun missingDestinationsCanBeRestoredOneByOne() {
+        app.config.replaceAll(Config(emptyList(), listOf(rule.copy(destinationIds = listOf("gone1")),
+            rule.copy(id = "r2", destinationIds = listOf("gone2")))))
+        open(DestinationEditActivity::class.java, "gone1")
+        type("name", d.name)
+        type("url", d.url)
+        click("save")
+        await { app.config.load().destinations.map { it.id } == listOf("gone1") }
+    }
+
+    @Test fun editingARuleKeepsItsLockedDestination() {
+        seed()
+        app.db.transaction { it.execSQL("UPDATE destinations SET sealed = x'00'") }
+        assertEquals(listOf(d.id), app.config.lostDestinationIds())
+        open(RuleEditActivity::class.java, rule.id)
+        type("name", "Renamed")
+        click("save")
+        await { app.config.rules().single().name == "Renamed" }
+        assertEquals(listOf(d.id), app.config.rules().single().destinationIds)
+    }
+
+    @Test fun rotationKeepsTypedText() {
+        open(DestinationEditActivity::class.java)
+        type("name", "Typed name")
+        try {
+            inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            await { ui { screen.isDestroyed || screen.window.decorView.let { it.width > it.height } } }
+            assertFalse("the editor was recreated and lost its text", ui { screen.isDestroyed })
+            assertEquals("Typed name", text("name"))
+        } finally {
+            inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+            inst.waitForIdleSync()
+            inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+        }
+    }
+
+    /** "Contains nothing" matches every message, which nobody means. */
+    @Test fun blankConditionCannotBeSaved() {
+        seed()
+        for (tag in listOf("addBody", "addSender")) {
+            open(GroupActivity::class.java, rule.id)
+            click(tag)
+            click("save")
+            await { ui { screen.isFinishing } || text("error").isNotEmpty() }
+            assertFalse(tag, ui { screen.isFinishing })
+        }
+    }
+
+    @Test fun failedDeliveryShowsWhoSentIt() {
+        seed()
+        delivery(true)
+        open(LogActivity::class.java)
+        val card = ui { view("retry0").parent as LinearLayout }
+        val texts = ui { (0 until card.childCount).mapNotNull { (card.getChildAt(it) as? TextView)?.text?.toString() } }
+        assertTrue("the user cannot tell which SMS failed", texts.any { "+15550100" in it })
+    }
+
     @Test fun everyStringExistsInPersian() {
         val names = R.string::class.java.fields.filter { it.type == Int::class.javaPrimitiveType }
         val fa = app.createConfigurationContext(Configuration().apply { setLocale(Locale("fa")) })
