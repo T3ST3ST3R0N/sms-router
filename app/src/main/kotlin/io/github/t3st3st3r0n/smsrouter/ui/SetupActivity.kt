@@ -5,12 +5,16 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import android.view.View
+import android.widget.ScrollView
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.data.Settings
 import io.github.t3st3st3r0n.smsrouter.health.Health
 import io.github.t3st3st3r0n.smsrouter.health.Trouble
 
 class SetupActivity : Screen() {
+    private var place = 0
+
     override fun onResume() {
         super.onResume()
         if (ready) render()
@@ -35,6 +39,8 @@ class SetupActivity : Screen() {
     }
 
     override fun render() {
+        val scroll = page.parent as ScrollView
+        if (ready) place = scroll.scrollY
         startPage(R.string.guide)
         async(work = { app.config.load() to Health.check(app, System.currentTimeMillis()) }) { (config, state) ->
             val sms = Trouble.SMS_PERMISSION !in state.troubles
@@ -90,6 +96,13 @@ class SetupActivity : Screen() {
                     if (Health.smsAllowed(this)) go(RuleEditActivity::class.java) else requestSms()
                 }
             }
+            // The user comes back from phone settings to the same step.
+            page.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    page.removeOnLayoutChangeListener(this)
+                    scroll.scrollTo(0, place)
+                }
+            })
             ready = true
         }
     }

@@ -126,10 +126,12 @@ class DestinationEditActivity : Screen() {
                 else -> Presets.webhook(url)
             }
             val changed = base.preset != d.preset || url != initialUrl || detail != second
+            // Only these put something into the body. Another address must not replace a custom body.
+            val rebuilt = base.preset != d.preset || (index in 1..2 && detail != second)
             val body = when (bodyType.selectedItemPosition) {
                 1 -> Body.Form(fields())
                 2 -> Body.Plain(template.value())
-                else -> if (changed && template.value() == json) base.body else Body.JsonBody(template.value())
+                else -> if (rebuilt && template.value() == json) base.body else Body.JsonBody(template.value())
             }
             val selectedAuth = when (authType.selectedItemPosition) {
                 1 -> Auth.Bearer(password.value())

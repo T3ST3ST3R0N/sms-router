@@ -3,6 +3,7 @@ package io.github.t3st3st3r0n.smsrouter.ui
 import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.ScrollView
 import io.github.t3st3st3r0n.smsrouter.R
@@ -16,11 +17,33 @@ class ImportActivity : RuleScreen() {
     private var initialLink: String? = null
     private var picking = false
     private var saving = false
+    private var fromLink = false
+
+    /** The user tapped Add, and Android then asked for the SMS permission. */
+    private var waiting: Config? = null
+
+    /** [everything] holds the rules that match every message, [known] the destinations whose address the app has. */
+    private class Preview(val config: Config, val everything: Set<String>, val known: Set<String>)
+
+    private fun examine(config: Config): Preview {
+        val regex = SafeRegex(100, SystemClock::elapsedRealtimeNanos)
+        val addresses = runCatching { app.config.load().destinations.map { it.url } }.getOrDefault(emptyList())
+        return Preview(config, config.rules.filter { it.condition.constantMatch(regex) == true }.map { it.id }.toSet(),
+            config.destinations.filter { it.url in addresses && it.id !in config.incompleteIds }.map { it.id }.toSet())
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        val config = waiting ?: return
+        waiting = null
+        if (code == SMS_REQUEST && Health.smsAllowed(this)) save(config)
+    }
 
     override fun onCreate(state: Bundle?) {
         secure()
         if (state == null && intent.action == Intent.ACTION_VIEW) {
             initialLink = intent.dataString.orEmpty()
+            fromLink = true
         }
         // Never consult caller extras, clip data, or any supplied file URI.
         intent = Intent(this, ImportActivity::class.java)
@@ -43,7 +66,7 @@ class ImportActivity : RuleScreen() {
             try {
                 picking = true
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain"), 1)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1)
             } catch (_: RuntimeException) {
                 picking = false
                 problem(R.string.cannot_complete)
@@ -74,12 +97,12 @@ class ImportActivity : RuleScreen() {
 
     private fun preview(decode: () -> Config) {
         startPage(R.string.import_setup)
-        async(network = true, work = { runCatching(decode) }) { result ->
-            result.fold({ config ->
-                if (config.destinations.isEmpty()) {
+        async(network = true, work = { runCatching { examine(decode()) } }) { result ->
+            result.fold({ preview ->
+                if (preview.config.destinations.isEmpty()) {
                     paste()
                     problem(R.string.empty_setup)
-                } else review(config)
+                } else review(preview)
             }) { error ->
                 paste()
                 problem((error as? SetupLinkException)?.reason?.description() ?: R.string.cannot_complete)
@@ -87,7 +110,8 @@ class ImportActivity : RuleScreen() {
         }
     }
 
-    private fun review(config: Config) {
+    private fun review(preview: Preview) {
+        val config = preview.config
         startPage(R.string.review_setup)
         (page.parent as ScrollView).scrollTo(0, 0)
         label(getString(R.string.review_hint), color = R.color.ink)
@@ -102,6 +126,7 @@ class ImportActivity : RuleScreen() {
                     label(getString(R.string.proxy) + comma + isolated("${it.type} $host:${it.port}"), color = R.color.ink)
                 }
                 d.transportWarning()?.let { warning(it) }
+                if (d.id in preview.known) warning(R.string.same_address)
                 if (d.id in config.incompleteIds) warning(R.string.needs_secrets)
             }
         }
@@ -113,7 +138,7 @@ class ImportActivity : RuleScreen() {
                 label(getString(if (r.enabled) R.string.enabled else R.string.disabled) + comma +
                     getString(if (r.source == Source.SMS) R.string.sms else R.string.notification), 15, R.color.accent, true)
                 label(summary(r.condition.forReview()), color = R.color.ink)
-                if (r.condition.constantMatch() == true) warning(R.string.matches_everything)
+                if (r.id in preview.everything) warning(R.string.matches_everything)
                 if (r.skipCodes) label(getString(R.string.skip)) else warning(R.string.includes_codes)
                 if (r.stopAfterMatch) label(getString(R.string.stop))
                 label(getString(R.string.rule_template), 13).pad(0, 4)
@@ -134,6 +159,7 @@ class ImportActivity : RuleScreen() {
         if (saving) return
         if (config.rules.any { it.enabled } && !Health.smsAllowed(this)) {
             problem(R.string.sms_permission)
+            waiting = config
             requestSms()
             return
         }
@@ -146,7 +172,12 @@ class ImportActivity : RuleScreen() {
                 runCatching { Pipeline.kick(app) }
             }
         }) { result ->
-            result.fold({ finish() }) { error ->
+            result.fold({
+                // Back in the browser nothing would show that it worked, and the user would add it again.
+                if (fromLink) startActivity(Intent(this, HomeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                finish()
+            }) { error ->
                 saving = false
                 page.findViewWithTag<View>("cancel").isEnabled = true
                 problem((error as? SetupLinkException)?.reason?.description() ?: R.string.cannot_complete)

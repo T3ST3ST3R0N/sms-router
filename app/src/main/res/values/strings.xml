@@ -287,4 +287,5 @@
     <string name="export_secrets">Include secrets…</string>
     <string name="export_warning">Anyone with this file can read full addresses, headers, tokens, logins and passwords. The file is not encrypted. Include these secrets?</string>
     <string name="export_done">Setup file saved.</string>
+    <string name="same_address">You already have a destination with this address. Messages could be sent twice.</string>
 </resources>

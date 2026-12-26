@@ -134,8 +134,9 @@ class HomeActivity : DeliveryList() {
             }
             if (ids.isEmpty() || (names.isNotEmpty() && model.config.rules.isEmpty())) {
                 column {
-                    action(R.string.guide, "guide") { go(SetupActivity::class.java) }
-                    if (ids.isEmpty()) action(R.string.add_destination, "setup", true) { go(DestinationEditActivity::class.java) }
+                    // The guide asks for the SMS permission first, so it is the main way to start.
+                    action(R.string.guide, "guide", ids.isEmpty()) { go(SetupActivity::class.java) }
+                    if (ids.isEmpty()) action(R.string.add_destination, "setup") { go(DestinationEditActivity::class.java) }
                     else action(R.string.add_rule, "setup", true) { go(RuleEditActivity::class.java) }
                 }.pad(20, 12)
             }
