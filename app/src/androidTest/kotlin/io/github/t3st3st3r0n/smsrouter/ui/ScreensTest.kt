@@ -606,6 +606,15 @@ class ScreensTest {
 
     @Test fun layoutIsRightToLeftInPersian() {
         twoBranches()
+        val now = System.currentTimeMillis()
+        val skipped = TestStorage.sms("Invented code", now - 240000, sender = "Sample Shop")
+        app.messages.acceptBroadcast(skipped)
+        app.messages.finishEvaluation(skipped.id, listOf(RuleResult(rule, Outcome.SKIPPED_CODE, emptyList())))
+        val delivered = TestStorage.sms("Sample receipt", now - 120000, sender = "+15550101")
+        app.messages.acceptBroadcast(delivered)
+        app.messages.finishEvaluation(delivered.id, listOf(RuleResult(rule.copy(destinationIds = listOf("backup")),
+            Outcome.MATCHED, emptyList())))
+        app.messages.markSent(app.messages.due(System.currentTimeMillis()).single().id, "200")
         delivery(true)
         val output = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "screens")
         output.mkdirs()

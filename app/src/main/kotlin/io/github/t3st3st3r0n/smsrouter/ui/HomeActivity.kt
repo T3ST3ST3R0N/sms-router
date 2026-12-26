@@ -95,6 +95,7 @@ class HomeActivity : DeliveryList() {
                     else -> 2
                 }
                 val branches = ids.sortedBy(::rank).take(3)
+                val missing = ids.filter { it !in names }
                 branches.forEachIndexed { index, id ->
                     val failures = model.failures[id].orEmpty()
                     val state = model.log.branches[id]
@@ -118,10 +119,9 @@ class HomeActivity : DeliveryList() {
                     }
                     if (details.isEmpty()) details += if (sent == null) getString(R.string.no_delivery)
                         else getString(R.string.last_delivery, relative(sent))
-                    node(id, icon, names[id] ?: getString(R.string.restore, index + 1), details.joinToString(" · "),
+                    node(id, icon, names[id] ?: getString(R.string.restore, missing.indexOf(id) + 1), details.joinToString(" · "),
                         last = index == branches.lastIndex, branch = true, failed = rank(id) == 0) {
-                        if (locked) go(DestinationEditActivity::class.java, id)
-                        else if (failures.isNotEmpty()) go(LogActivity::class.java, id)
+                        if (!locked && failures.isNotEmpty()) go(LogActivity::class.java, id)
                         else go(DestinationEditActivity::class.java, id)
                     }
                 }
@@ -152,22 +152,31 @@ class HomeActivity : DeliveryList() {
 
     private fun node(id: String, icon: Int, title: String, detail: String, last: Boolean,
                      branch: Boolean = false, failed: Boolean = false, click: (() -> Unit)? = null) {
+        val compact = resources.configuration.let { it.screenWidthDp < 360 && it.fontScale > 1.1f }
+        fun chip(click: () -> Unit) {
+            action(if (failed) R.string.review else R.string.test_short,
+                if (failed) "review-$id" else "test-$id", onClick = click).apply {
+                val outline = shape(R.color.head, 24).apply {
+                    setStroke((1.5f * resources.displayMetrics.density).toInt(), getColor(R.color.route))
+                }
+                background = android.graphics.drawable.InsetDrawable(outline, 0, dp(7), 0, dp(7))
+                pad(15, 6)
+                typeface = android.graphics.Typeface.DEFAULT
+                setTextColor(getColor(R.color.white))
+            }
+        }
         row {
             add(Connector(icon, branch, failed, last)).layoutParams =
-                LinearLayout.LayoutParams(dp(if (branch) 56 else 28), -1)
+                LinearLayout.LayoutParams(dp(if (branch) 62 else 28), -1)
             gap(14)
             column {
                 label(title, 16, R.color.white, true)
                 label(detail, 14, if (failed) R.color.route_bad else R.color.route_detail).tag = "detail-$id"
-            }.flex().apply { setPadding(0, 0, 0, if (last) 0 else dp(16)) }
-            if (click != null) {
+                if (compact && click != null) row { chip(click) }
+            }.flex().apply { setPadding(0, 0, 0, if (last) 0 else dp(20)) }
+            if (!compact && click != null) {
                 gap(8)
-                action(if (failed) R.string.review else R.string.test_short,
-                    if (failed) "review-$id" else "test-$id", onClick = click).apply {
-                    background = shape(R.color.head, 24).apply { setStroke(dp(1), getColor(R.color.route)) }
-                    pad(12, 4)
-                    setTextColor(getColor(R.color.white))
-                }
+                chip(click)
             }
         }.apply {
             gravity = Gravity.TOP

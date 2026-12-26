@@ -102,6 +102,7 @@ class GroupActivity : Screen() {
                     }
                 }
             }.flex()
+        }
         if (focus >= 0) page.post {
             val item = page.findViewWithTag<android.view.View>("item$focus") ?: return@post
             val rect = android.graphics.Rect()

@@ -49,6 +49,9 @@ internal fun App.activityLog(home: Boolean): ActivityLog {
 abstract class DeliveryList : Screen() {
     protected fun relative(at: Long): String {
         val delta = at - System.currentTimeMillis()
+        val formatter = RelativeDateTimeFormatter.getInstance(resources.configuration.locales[0])
+        if (abs(delta) < 1000) return formatter.format(RelativeDateTimeFormatter.Direction.PLAIN,
+            RelativeDateTimeFormatter.AbsoluteUnit.NOW)
         val minutes = abs(delta) / 60000
         val (value, unit) = when {
             minutes >= 1440 -> minutes / 1440 to RelativeDateTimeFormatter.RelativeUnit.DAYS
@@ -56,7 +59,7 @@ abstract class DeliveryList : Screen() {
             minutes > 0 -> minutes to RelativeDateTimeFormatter.RelativeUnit.MINUTES
             else -> abs(delta) / 1000 to RelativeDateTimeFormatter.RelativeUnit.SECONDS
         }
-        return RelativeDateTimeFormatter.getInstance(resources.configuration.locales[0]).format(value.toDouble(),
+        return formatter.format(value.toDouble(),
             if (delta > 0) RelativeDateTimeFormatter.Direction.NEXT else RelativeDateTimeFormatter.Direction.LAST, unit)
     }
 
