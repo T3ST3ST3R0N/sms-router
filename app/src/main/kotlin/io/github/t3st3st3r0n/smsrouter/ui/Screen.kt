@@ -279,9 +279,13 @@ abstract class Screen : Activity() {
 
     /** Draws the icon at the edge of its touch area, in line with the text above and below. */
     protected fun ImageButton.atEdge(start: Boolean) {
-        // Not setPaddingRelative: the sides were sometimes swapped in Persian.
-        val left = start != (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-        setPadding(if (left) 0 else dp(24), dp(12), if (left) dp(24) else 0, dp(12))
+        sides(if (start) 0 else dp(24), if (start) dp(24) else 0, dp(12))
+    }
+
+    /** Not setPaddingRelative or the padding of a background: Android sometimes swaps their sides in Persian. */
+    private fun View.sides(start: Int, end: Int, y: Int) {
+        val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        setPadding(if (rtl) end else start, y, if (rtl) start else end, y)
     }
 
     protected fun section(title: Int, key: String, expanded: Boolean, draw: () -> Unit) {
@@ -465,6 +469,8 @@ abstract class Screen : Activity() {
                     }
             }
             setSelection(index.coerceAtLeast(0))
+            // Room for the arrow.
+            sides(0, dp(48), 0)
         })
     }
 

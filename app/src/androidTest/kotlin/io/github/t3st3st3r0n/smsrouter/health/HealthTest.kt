@@ -28,6 +28,8 @@ class HealthTest {
     private val now = message.receivedAt
 
     @Before fun arrange() {
+        // The jobs of the app check its real state, and would post or remove alerts during a test.
+        c.getSystemService(android.app.job.JobScheduler::class.java)!!.cancelAll()
         if (Build.VERSION.SDK_INT >= 33) {
             val fd = inst.uiAutomation.executeShellCommand("pm grant ${c.packageName} android.permission.POST_NOTIFICATIONS")
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
@@ -87,7 +89,9 @@ class HealthTest {
         assertFalse(Trouble.REMINDER in problems(now + 9 * DAY, exempt = true))
     }
 
-    private fun active() = nm.activeNotifications.filter { it.notification.channelId == "problems" }
+    private fun active() = nm.activeNotifications.filter { it.notification.channelId == "problems" &&
+        // A check that already runs can still post this. No test here uses it.
+        it.tag != Trouble.BATTERY_LIMITS.name }
     private fun awaitCount(n: Int) {
         repeat(100) {
             if (active().size == n) return
