@@ -78,6 +78,9 @@ wait_status() {
 }
 queued_batch() {
     local group=$1 network=$2
+    # The server records a POST before the client receives its 204. Do not cut
+    # the connection to the preceding sample until Android has stored success.
+    wait_status 'pending=0 waiting=0 failed=0 '
     adb shell svc wifi disable
     adb shell svc data disable
     wait_status 'network=offline'
@@ -102,3 +105,5 @@ for key in http_url https_url fallback_url other_fallback_urls; do
 done
 adb shell settings put global captive_portal_mode 1
 queued_batch Blocked unvalidated
+# A retry of any earlier sample would also fail the run.
+test "$(wc -l < "$out")" = 10
