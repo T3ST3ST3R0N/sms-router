@@ -23,6 +23,7 @@ class DestinationEditActivity : Screen() {
             if (missing) label(getString(R.string.lost_destination), color = R.color.danger)
             val d = saved ?: Presets.webhook("").copy(id = id, name = "")
             form(if (missing) d.copy(url = "") else d)
+            watchEdits()
             ready = true
         }
     }
@@ -52,56 +53,58 @@ class DestinationEditActivity : Screen() {
         lateinit var template: EditText
         lateinit var fields: () -> List<Pair<String, String>>
         lateinit var headers: () -> List<Pair<String, String>>
-        section(R.string.request_options, "requestOptions", d.method != "POST" || d.body !is Body.JsonBody) {
-            method = choose(R.string.method, "method", methods, methods.indexOf(d.method))
-            bodyType = choose(R.string.body_type, "bodyType", listOf(R.string.json, R.string.form, R.string.plain)
-                .map { getString(it) }, when (d.body) { is Body.Form -> 1; is Body.Plain -> 2; else -> 0 })
-            template = secret(R.string.template, "template",
-                json ?: (d.body as? Body.Plain)?.template.orEmpty(), true)
-            label(getString(R.string.json_hint))
-            fields = fieldList(R.string.form_fields, "form", (d.body as? Body.Form)?.fields.orEmpty(), privateFields)
-        }
         lateinit var authType: Spinner
         lateinit var user: EditText
         lateinit var password: EditText
         lateinit var signature: EditText
-        section(R.string.credentials, "credentials", d.auth != Auth.None || d.headers.isNotEmpty()) {
-            headers = fieldList(R.string.headers, "header", d.headers, privateFields)
-            val auth = d.auth
-            authType = choose(R.string.auth, "auth", listOf(R.string.none, R.string.bearer, R.string.basic, R.string.hmac)
-                .map { getString(it) }, when (auth) { is Auth.Bearer -> 1; is Auth.Basic -> 2; is Auth.Hmac -> 3; else -> 0 })
-            user = secret(R.string.username, "user", (auth as? Auth.Basic)?.user.orEmpty())
-            password = secret(R.string.password, "password", when (auth) {
-                is Auth.Bearer -> auth.token
-                is Auth.Basic -> auth.password
-                is Auth.Hmac -> auth.secret
-                else -> ""
-            })
-            signature = secret(R.string.signature, "signature", (auth as? Auth.Hmac)?.header ?: "X-Signature")
-        }
         lateinit var success: EditText
         lateinit var final: EditText
         lateinit var timeout: EditText
         lateinit var limit: EditText
-        section(R.string.delivery_options, "deliveryOptions", false) {
-            success = field(R.string.success, "success", d.success)
-            final = field(R.string.final_codes, "final", d.finalFailure)
-            timeout = field(R.string.timeout, "timeout", d.timeoutSec.toString(), numeric = true)
-            limit = field(R.string.limit, "limit", d.maxText?.toString().orEmpty(), numeric = true)
-        }
         lateinit var proxyType: Spinner
         lateinit var host: EditText
         lateinit var port: EditText
         lateinit var proxyUser: EditText
         lateinit var proxyPassword: EditText
-        section(R.string.proxy, "proxyOptions", d.proxy != null) {
-            val proxy = d.proxy
-            proxyType = choose(R.string.proxy, "proxy", listOf(R.string.none, R.string.http, R.string.socks)
-                .map { getString(it) }, proxy?.type?.ordinal?.plus(1) ?: 0)
-            host = secret(R.string.proxy_host, "host", proxy?.host.orEmpty())
-            port = field(R.string.port, "port", proxy?.port?.toString().orEmpty(), numeric = true)
-            proxyUser = secret(R.string.username, "proxyUser", proxy?.user.orEmpty())
-            proxyPassword = secret(R.string.password, "proxyPassword", proxy?.password.orEmpty())
+        section(R.string.advanced, "advanced", false) {
+            section(R.string.request_options, "requestOptions", d.method != "POST" || d.body !is Body.JsonBody) {
+                method = choose(R.string.method, "method", methods, methods.indexOf(d.method))
+                bodyType = choose(R.string.body_type, "bodyType", listOf(R.string.json, R.string.form, R.string.plain)
+                    .map { getString(it) }, when (d.body) { is Body.Form -> 1; is Body.Plain -> 2; else -> 0 })
+                template = secret(R.string.template, "template",
+                    json ?: (d.body as? Body.Plain)?.template.orEmpty(), true)
+                label(getString(R.string.json_hint))
+                fields = fieldList(R.string.form_fields, "form", (d.body as? Body.Form)?.fields.orEmpty(), privateFields)
+            }
+            section(R.string.credentials, "credentials", d.auth != Auth.None || d.headers.isNotEmpty()) {
+                headers = fieldList(R.string.headers, "header", d.headers, privateFields)
+                val auth = d.auth
+                authType = choose(R.string.auth, "auth", listOf(R.string.none, R.string.bearer, R.string.basic, R.string.hmac)
+                    .map { getString(it) }, when (auth) { is Auth.Bearer -> 1; is Auth.Basic -> 2; is Auth.Hmac -> 3; else -> 0 })
+                user = secret(R.string.username, "user", (auth as? Auth.Basic)?.user.orEmpty())
+                password = secret(R.string.password, "password", when (auth) {
+                    is Auth.Bearer -> auth.token
+                    is Auth.Basic -> auth.password
+                    is Auth.Hmac -> auth.secret
+                    else -> ""
+                })
+                signature = secret(R.string.signature, "signature", (auth as? Auth.Hmac)?.header ?: "X-Signature")
+            }
+            section(R.string.delivery_options, "deliveryOptions", false) {
+                success = field(R.string.success, "success", d.success)
+                final = field(R.string.final_codes, "final", d.finalFailure)
+                timeout = field(R.string.timeout, "timeout", d.timeoutSec.toString(), numeric = true)
+                limit = field(R.string.limit, "limit", d.maxText?.toString().orEmpty(), numeric = true)
+            }
+            section(R.string.proxy, "proxyOptions", d.proxy != null) {
+                val proxy = d.proxy
+                proxyType = choose(R.string.proxy, "proxy", listOf(R.string.none, R.string.http, R.string.socks)
+                    .map { getString(it) }, proxy?.type?.ordinal?.plus(1) ?: 0)
+                host = secret(R.string.proxy_host, "host", proxy?.host.orEmpty())
+                port = field(R.string.port, "port", proxy?.port?.toString().orEmpty(), numeric = true)
+                proxyUser = secret(R.string.username, "proxyUser", proxy?.user.orEmpty())
+                proxyPassword = secret(R.string.password, "proxyPassword", proxy?.password.orEmpty())
+            }
         }
         val answer = label("", 16, R.color.ink).apply { tag = "answer" }
 
@@ -176,8 +179,7 @@ class DestinationEditActivity : Screen() {
                 if (warning == null) perform() else confirm(getString(warning), perform)
             }
         }
-        action(R.string.test, "test") { submit(true) }
-        action(R.string.save, "save", true) { submit(false) }
+        editorActions(R.string.test, { submit(true) }, { submit(false) })
         if (itemId != null) action(R.string.delete, "delete") {
             async(work = { app.messages.waitingFor(id) }) { count ->
                 confirm(getString(R.string.confirm_delete_destination, count)) {

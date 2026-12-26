@@ -12,7 +12,7 @@ class DestinationsActivity : Screen() {
     override fun render() {
         startPage(R.string.destinations)
         if (itemId == "test") label(getString(R.string.send_test_hint))
-        action(R.string.add_destination, "add", true) { go(DestinationEditActivity::class.java) }
+        addButton(R.string.add_destination) { go(DestinationEditActivity::class.java) }
         async(work = {
             val config = app.config.load()
             val missing = app.config.lostDestinationIds() + config.rules.flatMap { it.destinationIds } +
@@ -20,7 +20,7 @@ class DestinationsActivity : Screen() {
             config to (missing.toSet() - config.destinations.map { it.id }.toSet())
         }) { (config, missing) ->
             for (d in config.destinations) card {
-                label(d.name, 19, R.color.ink, true)
+                label(d.name, 16, R.color.ink, true)
                 label(Mask.url(d.url))
                 if (d.id in config.incompleteIds) label(getString(R.string.lost_destination))
                 action(R.string.edit_test, d.id) { go(DestinationEditActivity::class.java, d.id) }

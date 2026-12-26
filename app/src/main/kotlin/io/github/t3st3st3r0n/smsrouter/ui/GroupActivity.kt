@@ -37,7 +37,7 @@ class GroupActivity : Screen() {
             if (draft != null) ConfigCodec.ruleFromJson(draft) else app.config.rules().first { it.id == itemId }
         }) {
             rule = it
-            draw(it.condition.asGroup())
+            draw(it.condition.asGroup(), intent.getIntExtra("focus", -1))
         }
     }
 
@@ -53,13 +53,13 @@ class GroupActivity : Screen() {
         }
     }
 
-    private fun draw(group: Condition.Group) {
+    private fun draw(group: Condition.Group, focus: Int = -1) {
         startPage(R.string.group)
         rows.clear()
         mode = choose(R.string.match, "mode", modes(), group.mode.ordinal)
         group.items.forEachIndexed { i, condition ->
             card {
-                heading(condition.title())
+                heading(condition.title()).tag = "item$i"
                 rows.add(editor(condition, i))
                 action(R.string.remove, "remove$i") {
                     val now = current()
@@ -70,10 +70,10 @@ class GroupActivity : Screen() {
         fun addItem(id: Int, key: String, condition: Condition) {
             action(id, key) {
                 val now = current()
-                draw(now.copy(items = now.items + condition))
+                draw(now.copy(items = now.items + condition), now.items.size)
             }
         }
-        heading(R.string.add_condition)
+        heading(R.string.add_condition).tag = "item${group.items.size}"
         addItem(R.string.body, "addBody", Condition.Body(TextOp.CONTAINS, ""))
         addItem(R.string.sender, "addSender", Condition.Sender(TextOp.EXACT, ""))
         addItem(R.string.source_app, "addApp", Condition.FromApp(""))
@@ -81,10 +81,10 @@ class GroupActivity : Screen() {
         addItem(R.string.hours, "addHours", Condition.TimeOfDay(0, 0))
         addItem(R.string.weekdays, "addDays", Condition.Weekdays(DayOfWeek.values().toSet()))
         if (depth < 5) addItem(R.string.group, "addGroup", Condition.Group(Condition.Mode.ALL, emptyList()))
-        action(R.string.save, "save", true) {
+        fixed { action(R.string.save, "save", true) {
             val group = current()
             // Every text contains a blank one, so such a condition would forward everything.
-            if (group.items.any { (it is Condition.Body && it.value.isBlank()) || (it is Condition.Sender && it.value.isBlank()) }) {
+            if (group.hasBlank()) {
                 problem(R.string.empty_value)
                 return@action
             }
@@ -100,7 +100,15 @@ class GroupActivity : Screen() {
                     finish()
                 }
             }
+        }.flex() }
+        if (focus >= 0) page.post {
+            val item = page.findViewWithTag<android.view.View>("item$focus") ?: return@post
+            val rect = android.graphics.Rect()
+            item.getDrawingRect(rect)
+            page.offsetDescendantRectToMyCoords(item, rect)
+            (page.parent as android.widget.ScrollView).scrollTo(0, rect.top)
         }
+        watchEdits { current() != rule.condition.asGroup() }
         ready = true
     }
 

@@ -1,0 +1,120 @@
+package io.github.t3st3st3r0n.smsrouter.ui
+
+import android.icu.text.RelativeDateTimeFormatter
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import io.github.t3st3st3r0n.smsrouter.App
+import io.github.t3st3st3r0n.smsrouter.R
+import io.github.t3st3st3r0n.smsrouter.data.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import kotlin.math.abs
+
+internal class Event(val at: Long, val kind: String, val sender: String, val detail: String,
+                     val target: String?, val next: Long = 0, val failure: MessageStore.Failure? = null)
+internal class BranchState(val id: String, val waiting: Int, val sent: Long?, val next: Long)
+internal class ActivityLog(val events: List<Event>, val branches: Map<String, BranchState>)
+
+// Read only the metadata needed to paint the list. Sent deliveries can expire before their log lines.
+internal fun App.activityLog(home: Boolean): ActivityLog {
+    val failed = messages.failures()
+    return db.read { db ->
+        val branches = db.queryAll(
+            """SELECT destination_id, SUM(state = 'WAITING'), MAX(sent_at),
+                MIN(CASE WHEN state = 'WAITING' THEN next_at END)
+                FROM deliveries GROUP BY destination_id"""
+        ) { BranchState(it.getString(0), it.getInt(1), if (it.isNull(2)) null else it.getLong(2), it.getLong(3)) }
+        val events = db.queryAll(
+            """SELECT l.at, l.kind, l.sender, l.detail, d.destination_id, l.delivery_id
+                FROM log l LEFT JOIN deliveries d ON d.id = l.delivery_id ORDER BY l.id DESC LIMIT 100"""
+        ) { it.getString(5) to Event(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4)) }
+        val waiting = db.queryAll(
+            """SELECT d.id, m.received_at, m.sender, d.last_result, d.destination_id, d.next_at
+                FROM deliveries d JOIN messages m ON m.id = d.message_id
+                WHERE d.state = 'WAITING' ORDER BY m.received_at DESC LIMIT 100"""
+        ) { it.getString(0) to Event(it.getLong(1), LogLine.RETRY, it.getString(2), it.getString(3).orEmpty(),
+            it.getString(4), it.getLong(5)) }
+        val pending = waiting.mapTo(hashSetOf()) { it.first }
+        val list = events.filterNot { it.first in pending && it.second.kind == LogLine.RETRY && home }
+            .map { it.second }.toMutableList()
+        list.addAll(waiting.map { it.second })
+        // Keep every actionable failure even if its event is outside the rolling history.
+        if (!home) for (f in failed) {
+            list.add(Event(f.receivedAt, LogLine.FAILED, f.sender, f.result, f.destinationId, failure = f))
+        }
+        ActivityLog(list.sortedByDescending { it.at }, branches.associateBy { it.id })
+    }
+}
+
+abstract class DeliveryList : Screen() {
+    protected fun relative(at: Long): String {
+        val delta = at - System.currentTimeMillis()
+        val minutes = abs(delta) / 60000
+        val (value, unit) = when {
+            minutes >= 1440 -> minutes / 1440 to RelativeDateTimeFormatter.RelativeUnit.DAYS
+            minutes >= 60 -> minutes / 60 to RelativeDateTimeFormatter.RelativeUnit.HOURS
+            minutes > 0 -> minutes to RelativeDateTimeFormatter.RelativeUnit.MINUTES
+            else -> abs(delta) / 1000 to RelativeDateTimeFormatter.RelativeUnit.SECONDS
+        }
+        return RelativeDateTimeFormatter.getInstance(resources.configuration.locales[0]).format(value.toDouble(),
+            if (delta > 0) RelativeDateTimeFormatter.Direction.NEXT else RelativeDateTimeFormatter.Direction.LAST, unit)
+    }
+
+    private fun result(event: Event, name: String?): String {
+        val target = name?.let { isolated(it) }
+        val text = when (event.kind) {
+            LogLine.ERROR -> return getString(R.string.rule_issue_detail, event.detail.substringBeforeLast(": Regex")
+                .substringBeforeLast(": Bad regex"), traceError(event.detail))
+            LogLine.SKIPPED_CODE -> return getString(R.string.skipped) + " · " + event.detail
+            LogLine.SENT -> if (target == null) getString(R.string.sent) else getString(R.string.delivered, target)
+            LogLine.RETRY -> getString(R.string.waiting) + (target?.let { " · $it" } ?: "")
+            else -> if (target == null) getString(R.string.failed) else getString(R.string.not_delivered, target)
+        }
+        val reason = if (event.detail.isBlank()) "" else " · " + reason(event.detail)
+        val next = if (event.next > System.currentTimeMillis()) " · " + getString(R.string.next_try, relative(event.next)) else ""
+        return text + reason + next
+    }
+
+    internal fun messageRows(events: List<Event>, names: Map<String, String>,
+                             actions: ((MessageStore.Failure, Int) -> Unit)? = null) {
+        val locale = resources.configuration.locales[0]
+        val clock = SimpleDateFormat("HH:mm", locale)
+        val date = SimpleDateFormat("d MMM yyyy", locale)
+        val today = date.format(Date())
+        var previous = ""
+        var index = 0
+        if (events.isEmpty()) label(getString(R.string.empty_log), 14).pad(20, 12)
+        for (event in events) {
+            val day = date.format(Date(event.at))
+            if (actions != null && previous != day) {
+                label(if (day == today) getString(R.string.today) else day, 14).pad(20, 8)
+                previous = day
+            }
+            val (icon, color) = when (event.kind) {
+                LogLine.SENT -> R.drawable.ic_ok to R.color.accent
+                LogLine.SKIPPED_CODE -> R.drawable.ic_skip to R.color.accent
+                LogLine.RETRY -> R.drawable.ic_wait to R.color.wait
+                else -> R.drawable.ic_x to R.color.danger
+            }
+            row {
+                add(ImageView(this).apply { setImageDrawable(graphic(icon, color)) })
+                gap(14)
+                column {
+                    row {
+                        label(isolated(event.sender), 16, R.color.ink, true).flex()
+                        gap(8)
+                        label(clock.format(Date(event.at)), 13)
+                    }.gravity = Gravity.TOP
+                    label(result(event, names[event.target]), 14, if (color == R.color.accent) R.color.muted else color)
+                    if (event.failure != null && actions != null) actions(event.failure, index++)
+                }.flex()
+            }.apply {
+                gravity = Gravity.TOP
+                pad(20, 13)
+                if (color == R.color.danger) setBackgroundColor(getColor(R.color.failure))
+            }
+            divider()
+        }
+    }
+}

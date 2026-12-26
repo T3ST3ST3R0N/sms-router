@@ -294,9 +294,12 @@ class ScreensTest {
         seed()
         delivery(true)
         open(LogActivity::class.java)
-        val card = ui { view("retry0").parent as LinearLayout }
-        val texts = ui { (0 until card.childCount).mapNotNull { (card.getChildAt(it) as? TextView)?.text?.toString() } }
-        assertTrue("the user cannot tell which SMS failed", texts.any { "+15550100" in it })
+        ui {
+            val card = view("retry0").parent.parent as LinearLayout
+            val senders = ArrayList<View>()
+            card.findViewsWithText(senders, "+15550100", View.FIND_VIEWS_WITH_TEXT)
+            assertEquals("the user cannot tell which SMS failed", 1, senders.size)
+        }
     }
 
     /** Where the text direction changes, one offset has two positions. The number starts at the left one. */

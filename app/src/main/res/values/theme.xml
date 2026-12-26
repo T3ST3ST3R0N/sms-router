@@ -1,16 +1,23 @@
 <resources>
-    <color name="paper">#F2F6F5</color>
-    <color name="panel">#FFFFFF</color>
-    <color name="ink">#142D2B</color>
-    <color name="muted">#49625E</color>
-    <color name="accent">#006B60</color>
-    <color name="on_accent">#FFFFFF</color>
-    <color name="danger">#B13428</color>
-    <color name="tint">#DBF3EA</color>
+    <color name="paper">#ffffff</color>
+    <color name="panel">#eef4f2</color>
+    <color name="ink">#12302c</color>
+    <color name="muted">#5a716c</color>
+    <color name="accent">#00695c</color>
+    <color name="on_accent">#ffffff</color>
+    <color name="line">#dde7e4</color>
+    <color name="danger">#b3261e</color>
+    <color name="failure">#fdecea</color>
+    <color name="wait">#8a5a00</color>
+    <color name="head">#064e45</color>
+    <color name="route">#4fa394</color>
+    <color name="white">#ffffff</color>
+    <color name="route_detail">#a9d3ca</color>
+    <color name="route_bad">#ffb4a9</color>
     <style name="RouterTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/paper</item>
-        <item name="android:statusBarColor">#075C53</item>
+        <item name="android:statusBarColor">@color/head</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
 </resources>

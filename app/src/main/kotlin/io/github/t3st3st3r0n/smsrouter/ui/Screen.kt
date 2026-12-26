@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
@@ -19,6 +20,32 @@ import java.util.concurrent.Executors
 abstract class Screen : Activity() {
     internal lateinit var page: LinearLayout
     internal var ready = false
+    private lateinit var footer: LinearLayout
+    private var initial: List<Pair<Any?, Any>>? = null
+    private var edited: () -> Boolean = { false }
+    protected fun watchEdits(extra: () -> Boolean = { false }) {
+        if (initial == null) initial = inputs(page)
+        edited = extra
+    }
+
+    private fun inputs(view: View): List<Pair<Any?, Any>> = when (view) {
+        is EditText -> listOf(view.tag to view.value())
+        is CompoundButton -> listOf(view.tag to view.isChecked)
+        is Spinner -> listOf(view.tag to view.selectedItemPosition)
+        is ViewGroup -> (0 until view.childCount).flatMap { inputs(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun leave() {
+        if (initial != null && (edited() || inputs(page) != initial)) {
+            confirm(getString(R.string.discard_changes)) { finish() }
+        } else finish()
+    }
+
+    @Deprecated("System Back on older Android versions")
+    override fun onBackPressed() {
+        if (initial != null) leave() else super.onBackPressed()
+    }
     internal var confirmation: AlertDialog? = null
     protected val app get() = application as App
     protected val itemId get() = intent.getStringExtra("id")
@@ -40,18 +67,47 @@ abstract class Screen : Activity() {
         super.onCreate(state)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        page = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = resources.configuration.layoutDirection
+            setBackgroundColor(getColor(if (this@Screen is HomeActivity) R.color.head else R.color.paper))
+        }
+        page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.paper))
-            setPadding(dp(20), dp(16), dp(20), dp(36))
+            if (!tab) setPadding(dp(20), 0, dp(20), dp(20))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(page)
-            fitsSystemWindows = true
         }
-        setContentView(scroll)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.paper))
+        }
+        root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+                    WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        setContentView(root)
+        if (Build.VERSION.SDK_INT >= 30 && this !is HomeActivity &&
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(light, light)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !tab) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                leave()
+            }
+        }
         render()
     }
 
@@ -59,29 +115,85 @@ abstract class Screen : Activity() {
 
     protected fun secure() = window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
-    protected fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
+    internal fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
+
+    private val tab get() = this is HomeActivity || this is RulesActivity ||
+        this is DestinationsActivity || this is LogActivity
 
     protected fun startPage(title: Int) {
         ready = false
         generation++
         page.removeAllViews()
-        if (this !is HomeActivity) {
-            button(getString(R.string.back), "back") { finish() }.apply {
-                layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_revert, 0, 0, 0)
-            }
-        } else {
-            label(getString(R.string.app_name), 18, R.color.accent, true).apply {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.router_icon, 0, 0, 0)
-                compoundDrawablePadding = dp(12)
-            }
+        footer.removeAllViews()
+        if (tab) inside(footer) { column { navigation() } }
+        if (this !is HomeActivity) row {
+            if (!tab) iconButton(R.drawable.ic_back, R.string.back, "back") { leave() }
+            label(getString(title), 22, R.color.ink, true).flex()
+        }.apply {
+            minimumHeight = dp(60)
+            if (tab) pad(20, 0)
         }
-        label(getString(title), 30, R.color.ink, true)
         errorText = label("", 16, R.color.danger, true).apply {
             tag = "error"
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            if (tab) pad(20, 8)
         }
+    }
+
+    private fun navigation() {
+        divider()
+        row {
+            fun item(name: Int, icon: Int, key: String, type: Class<out Screen>) {
+                val selected = type.isInstance(this@Screen)
+                val color = if (selected) R.color.accent else R.color.muted
+                button(getString(name), key) { if (!selected) go(type) }.apply {
+                    isSelected = selected
+                    textSize = 12.5f
+                    typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(getColor(color))
+                    minimumHeight = dp(74)
+                    pad(0, 8)
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(null, graphic(icon, color), null, null)
+                    compoundDrawablePadding = dp(2)
+                }.flex(if (key == "destinations") 1.55f else 1f)
+            }
+            item(R.string.home, R.drawable.ic_home, "home", HomeActivity::class.java)
+            item(R.string.rules, R.drawable.ic_rule, "rules", RulesActivity::class.java)
+            item(R.string.destinations, R.drawable.ic_dest, "destinations", DestinationsActivity::class.java)
+            item(R.string.log, R.drawable.ic_log, "log", LogActivity::class.java)
+        }
+    }
+
+    protected fun fixed(draw: () -> Unit) = inside(footer) {
+        val actions = column {
+            if (!tab) divider()
+            row(draw).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                pad(20, 12)
+            }
+        }
+        if (tab) {
+            footer.removeView(actions)
+            footer.addView(actions, 0)
+        }
+    }
+
+    protected fun addButton(title: Int, click: () -> Unit) = fixed {
+        action(title, "add", true, click).apply {
+            minimumHeight = dp(54)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(graphic(R.drawable.ic_plus, R.color.on_accent), null, null, null)
+            compoundDrawablePadding = dp(8)
+        }
+    }
+
+    protected fun editorActions(test: Int, onTest: () -> Unit, save: () -> Unit) = fixed {
+        action(test, "test", onClick = onTest).apply {
+            background = shape(R.color.panel, 24)
+            textSize = 16f
+        }.flex()
+        gap(12)
+        action(R.string.save, "save", true, save).apply { textSize = 16f }.flex()
     }
 
     protected fun problem(id: Int) {
@@ -90,26 +202,68 @@ abstract class Screen : Activity() {
         errorText.post { (page.parent as ScrollView).smoothScrollTo(0, 0) }
     }
 
-    private fun shape(color: Int, radius: Int = 16) = GradientDrawable().apply {
+    protected fun shape(color: Int, radius: Int = 16) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
         setColor(getColor(color))
     }
 
-    private fun <T : View> add(view: T, space: Int = 6): T {
-        val params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(space) }
-        (container ?: page).addView(view, params)
+    protected fun View.pad(x: Int, y: Int) = setPadding(dp(x), dp(y), dp(x), dp(y))
+
+    protected fun <T : View> T.flex(weight: Float = 1f): T = apply {
+        layoutParams = LinearLayout.LayoutParams(0, -2, weight)
+    }
+
+    protected fun <T : View> add(view: T, space: Int = 0): T {
+        val parent = container ?: page
+        val width = if (parent.orientation == LinearLayout.HORIZONTAL) -2 else -1
+        val params = LinearLayout.LayoutParams(width, -2).apply { topMargin = dp(space) }
+        parent.addView(view, params)
         return view
     }
 
-    protected fun card(tint: Boolean = false, draw: () -> Unit) {
+    protected fun inside(target: LinearLayout, draw: () -> Unit) {
         val outer = container
-        container = add(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(16))
-            background = shape(if (tint) R.color.tint else R.color.panel, 20)
-        }, 14)
+        container = target
         try { draw() } finally { container = outer }
     }
+
+    protected fun row(draw: () -> Unit) = add(LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        isBaselineAligned = false
+    }).also { inside(it, draw) }
+
+    protected fun column(draw: () -> Unit) = add(LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }).also { inside(it, draw) }
+
+    protected fun gap(size: Int) {
+        add(Space(this)).layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    }
+
+    protected fun divider() {
+        add(View(this)).apply {
+            setBackgroundColor(getColor(R.color.line))
+            layoutParams.height = dp(1)
+        }
+    }
+
+    protected fun card(draw: () -> Unit) {
+        column(draw).pad(if (tab) 20 else 0, 12)
+        divider()
+    }
+
+    protected fun graphic(icon: Int, color: Int) = requireNotNull(getDrawable(icon)).mutate().apply {
+        setTint(getColor(color))
+    }
+
+    protected fun iconButton(icon: Int, title: Int, key: String, color: Int = R.color.muted, click: () -> Unit) =
+        add(ImageButton(this).apply {
+            tag = key
+            contentDescription = getString(title)
+            setImageDrawable(graphic(icon, color))
+            background = null
+            setOnClickListener { click() }
+        }).apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
 
     protected fun section(title: Int, key: String, expanded: Boolean, draw: () -> Unit) {
         lateinit var content: LinearLayout
@@ -123,8 +277,7 @@ abstract class Screen : Activity() {
         content = add(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (expanded) View.VISIBLE else View.GONE
-            background = shape(R.color.panel)
-            setPadding(dp(14), dp(6), dp(14), dp(16))
+            setPadding(0, dp(6), 0, dp(16))
         })
         container = content
         try { draw() } finally { container = outer }
@@ -171,7 +324,7 @@ abstract class Screen : Activity() {
     /** Keeps the plus of a phone number on its left in Persian. A name keeps its own direction. */
     protected fun isolated(value: String) = "\u2068$value\u2069"
 
-    protected fun heading(res: Int) = label(getString(res), 19, R.color.ink, true)
+    protected fun heading(res: Int) = label(getString(res), 14).apply { pad(0, 10) }
 
     protected fun button(value: String, key: String, primary: Boolean = false, onClick: () -> Unit) =
         add(Button(this).apply {
@@ -179,35 +332,53 @@ abstract class Screen : Activity() {
             tag = key
             isAllCaps = false
             backgroundTintList = null
-            background = shape(if (primary) R.color.accent else R.color.tint)
+            background = if (primary) shape(R.color.accent, 24) else null
             setTextColor(getColor(if (primary) R.color.on_accent else R.color.accent))
-            minHeight = dp(50)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            minWidth = dp(48)
+            minimumWidth = dp(48)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setSingleLine(false)
+            ellipsize = null
+            pad(if (primary) 16 else 6, 6)
             stateListAnimator = null
             setOnClickListener { onClick() }
-        }, 10)
+        })
 
     protected fun action(res: Int, key: String, primary: Boolean = false, onClick: () -> Unit) =
         button(getString(res), key, primary, onClick)
 
     protected fun field(res: Int, key: String, initial: String = "", secret: Boolean = false,
                         multi: Boolean = false, numeric: Boolean = false): EditText {
-        val title = label(getString(res))
-        return add(EditText(this).apply {
-            id = View.generateViewId()
-            title.labelFor = id
-            tag = key
-            minHeight = dp(48)
-            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                (if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0) or
-                (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else 0)
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            isSaveEnabled = false
-            if (secret) transformationMethod = PasswordTransformationMethod.getInstance()
-            setText(initial)
-            setTextColor(getColor(R.color.ink))
-        }, 0)
+        lateinit var input: EditText
+        gap(8)
+        column {
+            val title = label(getString(res), 13)
+            input = add(EditText(this).apply {
+                id = View.generateViewId()
+                title.labelFor = id
+                tag = key
+                minHeight = dp(48)
+                inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                    (if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0) or
+                    (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else 0)
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                isSaveEnabled = false
+                if (secret) transformationMethod = PasswordTransformationMethod.getInstance()
+                setText(initial)
+                setTextColor(getColor(R.color.ink))
+                background = null
+                textSize = 16f
+                pad(0, 0)
+            })
+        }.apply {
+            background = shape(R.color.panel, 12)
+            setPadding(dp(14), dp(8), dp(14), 0)
+        }
+        return input
     }
 
     protected fun EditText.value() = text.toString()
@@ -222,22 +393,45 @@ abstract class Screen : Activity() {
         }
     }
 
-    protected fun check(value: String, key: String, checked: Boolean) = add(CheckBox(this).apply {
+    private fun switchColors(on: Int, off: Int) = android.content.res.ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(getColor(on), getColor(off)))
+
+    protected fun check(value: String, key: String, checked: Boolean) = add(Switch(this).apply {
         tag = key
         text = value
         minHeight = dp(48)
+        minimumHeight = dp(48)
+        minimumWidth = dp(48)
+        switchMinWidth = dp(48)
+        switchPadding = dp(10)
+        textSize = 15f
         isChecked = checked
         setTextColor(getColor(R.color.ink))
+        trackDrawable = shape(R.color.line, 13).apply { setSize(dp(46), dp(26)) }
+        thumbDrawable = android.graphics.drawable.InsetDrawable(
+            shape(R.color.muted, 10).apply { setSize(dp(20), dp(20)) }, dp(3))
+        trackTintList = switchColors(R.color.accent, R.color.line)
+        thumbTintList = switchColors(R.color.on_accent, R.color.muted)
+        splitTrack = false
     })
 
     protected fun choose(res: Int, key: String, names: List<String>, index: Int = 0): Spinner {
-        val title = label(getString(res))
+        val title = label(getString(res), 13).apply { pad(0, 6) }
         return add(Spinner(this).apply {
             id = View.generateViewId()
             title.labelFor = id
             tag = key
             minimumHeight = dp(48)
-            adapter = ArrayAdapter(this@Screen, android.R.layout.simple_spinner_dropdown_item, names)
+            adapter = object : ArrayAdapter<String>(this@Screen, android.R.layout.simple_spinner_dropdown_item, names) {
+                override fun getView(position: Int, convert: View?, parent: ViewGroup) =
+                    TextView(this@Screen).apply {
+                        text = names[position]
+                        textSize = 16f
+                        setTextColor(getColor(R.color.ink))
+                        minimumHeight = dp(48)
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+            }
             setSelection(index.coerceAtLeast(0))
         })
     }
@@ -248,8 +442,16 @@ abstract class Screen : Activity() {
             .setPositiveButton(R.string.proceed) { _, _ -> accept() }.show()
     }
 
-    protected fun go(target: Class<out Screen>, id: String? = null) =
-        startActivity(Intent(this, target).putExtra("id", id))
+    protected fun go(target: Class<out Screen>, id: String? = null) {
+        val intent = Intent(this, target).putExtra("id", id)
+        if (target == HomeActivity::class.java) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+        if (tab && this !is HomeActivity && (target == HomeActivity::class.java ||
+                target == RulesActivity::class.java || target == DestinationsActivity::class.java ||
+                target == LogActivity::class.java)) finish()
+    }
 
     protected fun <T> async(network: Boolean = false, work: () -> T, done: (T) -> Unit) {
         val current = generation
