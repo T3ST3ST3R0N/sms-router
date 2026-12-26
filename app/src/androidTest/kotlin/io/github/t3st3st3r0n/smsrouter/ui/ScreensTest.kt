@@ -298,6 +298,12 @@ class ScreensTest {
         assertTrue("the user cannot tell which SMS failed", texts.any { "+15550100" in it })
     }
 
+    /** Where the text direction changes, one offset has two positions. The number starts at the left one. */
+    private fun plusIsLeft(layout: android.text.Layout): Boolean {
+        val plus = layout.text.indexOf('+')
+        return minOf(layout.getPrimaryHorizontal(plus), layout.getSecondaryHorizontal(plus)) < layout.getPrimaryHorizontal(plus + 4)
+    }
+
     @Test fun phoneNumberIsNotReversedInPersian() {
         seed()
         delivery(true)
@@ -307,10 +313,12 @@ class ScreensTest {
         ui {
             screen.page.findViewsWithText(found, "+15550100", View.FIND_VIEWS_WITH_TEXT)
             assertEquals("the failure and its log line", 2, found.size)
-            for (view in found.map { it as TextView }) {
-                val plus = view.text.indexOf('+')
-                assertTrue(view.layout.getPrimaryHorizontal(plus) < view.layout.getPrimaryHorizontal(plus + 4))
-            }
+            for (view in found.map { it as TextView }) assertTrue(plusIsLeft(view.layout))
+            // The same number without protection, to prove that the measurement can fail.
+            val raw = "+15550100"
+            val paint = (found[0] as TextView).paint
+            assertFalse(plusIsLeft(android.text.StaticLayout.Builder.obtain(raw, 0, raw.length, paint, 1000)
+                .setTextDirection(android.text.TextDirectionHeuristics.RTL).build()))
         }
     }
 
