@@ -829,6 +829,11 @@ class ScreensTest : ScreenFixture() {
     @Test fun narrowPhoneAtLargeFontFitsBothLanguages() {
         seed(d.copy(name = "Sample destination with a very long name 123456789012345678901234567890"))
         delivery(true)
+        val now = System.currentTimeMillis()
+        val waiting = TestStorage.sms("Parcel reminder", now, sender = "Sample Shop")
+        app.messages.acceptBroadcast(waiting)
+        app.messages.finishEvaluation(waiting.id, listOf(RuleResult(rule, Outcome.MATCHED, emptyList())))
+        app.messages.markRetry(app.messages.due(now).single().id, now + 300000, "503")
         for (language in listOf("en", "fa")) for (mode in listOf("light", "dark")) {
             configure(language, mode, true)
             for (type in screens) {

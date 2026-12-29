@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 (3) - unreleased
+
+- Slide pages in from the selected tab's side, including Home. Mirror the motion in Persian and keep the bottom bar still.
+- Use Retry now in the Log to try a waiting delivery before its next scheduled attempt. Keep the delivery's attempt history.
+
 ## 0.9.1 (2) - unreleased
 
 - Ignore pre-setup SMS with carrier timestamps ahead of the phone clock during normal inbox checks.

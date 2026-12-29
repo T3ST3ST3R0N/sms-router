@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.t3st3st3r0n.smsrouter"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.9.1"
+        versionCode = 3
+        versionName = "0.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
