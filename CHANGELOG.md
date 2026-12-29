@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 (2) - unreleased
+
+- Ignore pre-setup SMS with carrier timestamps ahead of the phone clock during normal inbox checks.
+- Show when an imported destination sends the original message or other fields directly.
+- Add a destination while editing a rule and return with the new destination selected.
+- Switch tabs without the activity transition animation.
+- Check automatic queue recovery after reconnecting, including after an upgrade.
+
 ## 0.9.0 (1) - first test build, unreleased
 
 - Forward selected SMS and optional app notifications to webhooks, Telegram, ntfy, Discord or Slack.
