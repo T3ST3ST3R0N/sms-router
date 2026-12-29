@@ -50,6 +50,15 @@ class InboxScannerTest {
         assertEquals(0, scanner.scan(june))
     }
 
+    @Test fun smallCarrierSkewDoesNotExposePreSetupSms() {
+        row(june - 10000, june + 10000)
+        row(june, june - 10000)
+        assertEquals(1, scanner.scan(june + 60000))
+        assertEquals(june, store.unevaluated().single().receivedAt)
+        Settings.lastInboxCheck = june + 5 * DAY
+        assertEquals(0, scanner.scan(june + 2 * DAY))
+    }
+
     @Test fun scanFindsRowThatAppearsLateWithOldDate() {
         scanner.scan(june + 2 * DAY)
         row(june)

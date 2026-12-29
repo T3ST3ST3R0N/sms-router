@@ -50,17 +50,17 @@ class InboxScanner(
             val sims = mutableMapOf<Int, io.github.t3st3st3r0n.smsrouter.core.Sim?>()
             query(columns, "(date >= ? OR date_sent >= ?)", arrayOf(since, since), "date ASC")?.use {
                 while (it.moveToNext()) {
-                    // An impossible carrier date alone cannot bring a pre-setup SMS into the window.
-                    // During clock rollback, keep accepting carrier dates even if the phone is months behind.
-                    if (it.getLong(2) < start && now >= maxOf(start, previous) &&
-                        it.getLong(3) - TimeUnit.DAYS.toMillis(1) > now) continue
+                    // Carrier time may be a little ahead. Only rely on it for older rows when the
+                    // phone clock itself has gone back past setup and the row fits that clock.
+                    val received = it.getLong(2)
+                    if (received < start && (now >= start || received <= 0 || received > now)) continue
                     val sender = it.getString(0).orEmpty()
                     val sub = if (it.isNull(4)) -1 else it.getInt(4)
                     if (sender !in contacts) contacts[sender] = lookup.contact(sender)
                     if (sub !in sims) sims[sub] = lookup.sim(sub)
                     rows += Message(
                         UUID.randomUUID().toString(), Source.SMS, sender, contacts[sender],
-                        it.getString(1).orEmpty(), sims[sub], it.getLong(3), it.getLong(2),
+                        it.getString(1).orEmpty(), sims[sub], it.getLong(3), received,
                     )
                 }
             } ?: return 0
