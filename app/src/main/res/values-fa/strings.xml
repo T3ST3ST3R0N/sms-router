@@ -295,4 +295,8 @@
     <string name="update_empty">هنوز نسخهٔ پایداری منتشر نشده است.</string>
     <string name="update_unavailable">بررسی به‌روزرسانی ممکن نشد. بعداً دوباره تلاش کنید.</string>
     <string name="open_release">مشاهدهٔ نسخه در گیت‌هاب</string>
+    <string name="direct_body">این مقصد متن کامل و اصلی پیام را می‌فرستد، حتی اگر الگوی قانون آن را پنهان کند.</string>
+    <string name="uses_template">خروجی الگوی قانون را می‌فرستد.</string>
+    <string name="ignores_template">از الگوی قانون استفاده نمی‌کند.</string>
+    <string name="direct_fields">اطلاعات دیگری که مستقیم فرستاده می‌شود شامل %1$s است.</string>
 </resources>

@@ -295,4 +295,8 @@
     <string name="update_empty">No stable release yet.</string>
     <string name="update_unavailable">Could not check for updates. Try again later.</string>
     <string name="open_release">Open release on GitHub</string>
+    <string name="direct_body">This destination sends the full original message, even if the rule template hides it.</string>
+    <string name="uses_template">Sends the output of the rule template.</string>
+    <string name="ignores_template">Does not use the rule template.</string>
+    <string name="direct_fields">Other fields sent directly include %1$s.</string>
 </resources>

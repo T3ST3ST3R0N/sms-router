@@ -23,6 +23,26 @@ class RequestBuilderTest {
     private fun bodyText(r: HttpRequest) = String(r.body!!)
     private fun header(r: HttpRequest, name: String) = r.headers.single { it.first.equals(name, ignoreCase = true) }.second
 
+    @Test fun reviewDetectsRawMessageOutsideRuleTemplate() {
+        val d = webhook.copy(body = Body.JsonBody("""{"{{device}}":[{"v":"\u007b{body}}"}]}"""),
+            url = "https://example.com/{{id}}#{{title}}",
+            headers = listOf("X-Key" to "secret-{{sender}}", "Authorization" to "{{app}}"),
+            auth = Auth.Bearer("hidden"))
+        assertEquals(setOf("id", "sender", "body"), RequestBuilder.templateFields(d))
+        assertTrue("hello" in bodyText(build(d, textTemplate = "New message")))
+        for (method in listOf("GET", "HEAD")) {
+            assertEquals(setOf("id", "sender"), RequestBuilder.templateFields(d.copy(method = method)))
+        }
+    }
+
+    @Test fun reviewReflectsRuleOutputAndOnlyRenderedFields() {
+        assertEquals(setOf("text"), RequestBuilder.templateFields(webhook))
+        val form = Body.Form(listOf("{{contact}}" to "{{title}}{{device}}{{title}}"))
+        assertEquals(setOf("title", "device"), RequestBuilder.templateFields(webhook.copy(body = form)))
+        val plain = Body.Plain("{{sim}} {{unknown}} {{simSlot}} {{sentAtMs}}")
+        assertEquals(setOf("sim", "simSlot", "sentAtMs"), RequestBuilder.templateFields(webhook.copy(body = plain)))
+    }
+
     @Test fun defaultWebhookBodyIsExact() {
         val r = build(webhook, message("a \"b\"\nواریز  "))
         assertArrayEquals("{\"text\":\"a \\\"b\\\"\\nواریز  \"}".toByteArray(Charsets.UTF_8), r.body)

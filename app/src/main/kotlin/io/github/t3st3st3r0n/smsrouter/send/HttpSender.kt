@@ -1,6 +1,7 @@
 package io.github.t3st3st3r0n.smsrouter.send
 
 import io.github.t3st3st3r0n.smsrouter.core.HttpRequest
+import io.github.t3st3st3r0n.smsrouter.core.userHeader
 import io.github.t3st3st3r0n.smsrouter.core.Proxy
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -151,10 +152,6 @@ class HttpSender {
 }
 
 internal val URL.effectivePort get() = if (port == -1) defaultPort else port
-
-internal fun userHeader(name: String) = name.lowercase() !in setOf(
-    "host", "content-length", "transfer-encoding", "connection", "proxy-authorization", "proxy-connection",
-)
 
 internal const val LIMIT = 65536
 

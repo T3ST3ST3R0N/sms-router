@@ -1,6 +1,7 @@
 package io.github.t3st3st3r0n.smsrouter.send
 
 import io.github.t3st3st3r0n.smsrouter.core.HttpRequest
+import io.github.t3st3st3r0n.smsrouter.core.userHeader
 import io.github.t3st3st3r0n.smsrouter.core.Proxy
 import io.github.t3st3st3r0n.smsrouter.core.ProxyType
 import java.io.*

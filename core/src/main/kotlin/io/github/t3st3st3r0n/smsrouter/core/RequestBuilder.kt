@@ -20,6 +20,10 @@ data class HttpRequest(
     override fun toString() = "HttpRequest($method ${Mask.url(url)}, ${body?.size ?: 0} bytes)"
 }
 
+fun userHeader(name: String) = name.lowercase() !in setOf(
+    "host", "content-length", "transfer-encoding", "connection", "proxy-authorization", "proxy-connection",
+)
+
 object RequestBuilder {
     /**
      * Builds the request for one delivery. The same arguments always give the same bytes, because some servers
@@ -82,7 +86,9 @@ object RequestBuilder {
     private fun body(d: Destination, values: Map<String, String>): ByteArray {
         val encode: (String) -> String = if (d.preset == Presets.SLACK) ::escapeForSlack else { s -> s }
         return when (val body = d.body) {
-            is Body.JsonBody -> Json.write(renderJson(Json.parse(body.template), values, encode))
+            is Body.JsonBody -> Json.write(mapStrings(Json.parse(body.template)) {
+                Template.render(it, values, encode)
+            })
             is Body.Form -> body.fields.joinToString("&") { (name, value) ->
                 encodeFormPart(name) + "=" + encodeFormPart(Template.render(value, values, encode))
             }
@@ -91,11 +97,32 @@ object RequestBuilder {
     }
 
     /** Works on the parsed template, so no value can end its string or add a field. */
-    private fun renderJson(v: Any?, values: Map<String, String>, encode: (String) -> String): Any? = when (v) {
-        is String -> Template.render(v, values, encode)
-        is Map<*, *> -> v.mapValues { renderJson(it.value, values, encode) }
-        is List<*> -> v.map { renderJson(it, values, encode) }
+    private fun mapStrings(v: Any?, transform: (String) -> String): Any? = when (v) {
+        is String -> transform(v)
+        is Map<*, *> -> v.mapValues { mapStrings(it.value, transform) }
+        is List<*> -> v.map { mapStrings(it, transform) }
         else -> v
+    }
+
+    /** Only field names leave the configuration review. Never expose a header value, address or body literal. */
+    fun templateFields(d: Destination): Set<String> = buildSet {
+        fun inspect(value: String) { addAll(Template.fields(value)) }
+        inspect(d.url.substringBefore('#'))
+        val replaced = when (val auth = d.auth) {
+            Auth.None -> null
+            is Auth.Hmac -> auth.header
+            else -> "Authorization"
+        }
+        for ((key, value) in d.headers) {
+            if (userHeader(key) && !key.equals(replaced, ignoreCase = true)) inspect(value)
+        }
+        if (d.method != "GET" && d.method != "HEAD") when (val body = d.body) {
+            is Body.JsonBody -> mapStrings(Json.parse(body.template)) { inspect(it); it }
+            is Body.Form -> body.fields.forEach { inspect(it.second) }
+            is Body.Plain -> inspect(body.template)
+        }
+        retainAll(setOf("text", "body", "sender", "contact", "sim", "simSlot", "sentAt", "receivedAt",
+            "sentAtMs", "receivedAtMs", "id", "device", "app", "title"))
     }
 
     private fun headers(d: Destination, values: Map<String, String>, body: ByteArray?): List<Pair<String, String>> {

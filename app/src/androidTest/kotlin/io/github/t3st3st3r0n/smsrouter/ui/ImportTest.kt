@@ -57,6 +57,18 @@ class ImportTest : ScreenFixture() {
         assertTrue(app.config.load().destinations.isEmpty())
     }
 
+    @Test fun destinationCanSendMessageEvenWhenRuleTemplateIsConstant() {
+        val raw = d.copy(body = Body.JsonBody("""{"private-key":"{{body}}"}"""),
+            headers = listOf("X-Private" to "secret-{{sender}}"))
+        review(Config(listOf(raw), listOf(rule.copy(textTemplate = "New message"))))
+        val shown = contents()
+        assertTrue(screen.getString(R.string.direct_body) in shown)
+        assertTrue("{{sender}}" in shown)
+        for (secret in listOf("private-key", "X-Private", "secret-")) assertFalse(secret in shown)
+        review(Config(listOf(Presets.webhook(d.url).copy(id = d.id)), listOf(rule)))
+        assertFalse(screen.getString(R.string.direct_body) in contents())
+    }
+
     @Test fun cancelSavesNothing() {
         review(Config(listOf(d), listOf(rule)))
         click("cancel")

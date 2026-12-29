@@ -43,7 +43,7 @@ https://t3st3st3r0n.github.io/sms-router/setup#v1.TY-7DsIwDEV_BXkOVKzZGBj4BpTBNI
 2. Compress it with raw deflate (RFC 1951, without a zlib or gzip header).
 3. Encode the result as base64url without `=` padding.
 4. Put one of these before it:
-   - `https://t3st3st3r0n.github.io/sms-router/setup#v1.` for people. This page is not online yet. It will be before the first release, and will open the app.
+   - `https://t3st3st3r0n.github.io/sms-router/setup#v1.` for people. The [setup page](https://t3st3st3r0n.github.io/sms-router/setup) opens the app when the user taps the button.
    - `smsrouter://setup/v1.` opens the app directly, and does nothing on a phone without it.
 
 In Python, with only the standard library:
@@ -128,6 +128,8 @@ Some characters could mislead the user who reviews the link, so these fields are
 - `{"type": "text", "template": ...}`
 
 Variables for the address, header values and body: `{{text}}` (the result of the rule's `textTemplate`), `{{body}}`, `{{sender}}`, `{{contact}}`, `{{sim}}`, `{{simSlot}}`, `{{sentAt}}`, `{{receivedAt}}`, `{{sentAtMs}}`, `{{receivedAtMs}}`, `{{id}}`, `{{device}}`, `{{app}}` and `{{title}}`.
+
+Review each destination before adding it. A destination can use the rule output ({{text}}) or send the original message ({{body}}) and other fields directly in the address, headers or body. Changing the rule template alone cannot hide those direct fields.
 
 **Rule**
 

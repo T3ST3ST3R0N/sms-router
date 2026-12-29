@@ -23,13 +23,15 @@ class ImportActivity : RuleScreen() {
     private var waiting: Config? = null
 
     /** [everything] holds the rules that match every message, [known] the destinations whose address the app has. */
-    private class Preview(val config: Config, val everything: Set<String>, val known: Set<String>)
+    private class Preview(val config: Config, val everything: Set<String>, val known: Set<String>,
+                          val fields: Map<String, Set<String>>)
 
     private fun examine(config: Config): Preview {
         val regex = SafeRegex(100, SystemClock::elapsedRealtimeNanos)
         val addresses = runCatching { app.config.load().destinations.map { it.url } }.getOrDefault(emptyList())
         return Preview(config, config.rules.filter { it.condition.constantMatch(regex) == true }.map { it.id }.toSet(),
-            config.destinations.filter { it.url in addresses && it.id !in config.incompleteIds }.map { it.id }.toSet())
+            config.destinations.filter { it.url in addresses && it.id !in config.incompleteIds }.map { it.id }.toSet(),
+            config.destinations.associate { it.id to RequestBuilder.templateFields(it) })
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -121,6 +123,15 @@ class ImportActivity : RuleScreen() {
             card {
                 label(getString(R.string.rule_number, index + 1, isolated(visible(d.name))), 16, R.color.ink, true)
                 label(isolated(d.method + " " + Mask.url(d.url)), 16, R.color.accent, true)
+                val fields = preview.fields.getValue(d.id)
+                if ("body" in fields) warning(R.string.direct_body)
+                if ("text" in fields) label(getString(R.string.uses_template), 14, R.color.ink)
+                else label(getString(R.string.ignores_template), 14, R.color.wait)
+                val extra = fields - setOf("body", "text")
+                if (extra.isNotEmpty()) {
+                    val names = extra.joinToString(comma) { isolated("{{$it}}") }
+                    label(getString(R.string.direct_fields, names), 14, R.color.ink)
+                }
                 d.proxy?.let {
                     val host = if (':' in it.host && !it.host.startsWith("[")) "[${it.host}]" else it.host
                     label(getString(R.string.proxy) + comma + isolated("${it.type} $host:${it.port}"), color = R.color.ink)
