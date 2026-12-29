@@ -122,7 +122,7 @@ class ImportActivity : RuleScreen() {
         config.destinations.forEachIndexed { index, d ->
             card {
                 label(getString(R.string.rule_number, index + 1, isolated(visible(d.name))), 16, R.color.ink, true)
-                label(isolated(d.method + " " + Mask.url(d.url)), 16, R.color.accent, true)
+                label(isolated(d.method + " " + Mask.url(d.url).removeSuffix("/...")), 16, R.color.accent, true)
                 val fields = preview.fields.getValue(d.id)
                 if ("body" in fields) warning(R.string.direct_body)
                 if ("text" in fields) label(getString(R.string.uses_template), 14, R.color.ink)

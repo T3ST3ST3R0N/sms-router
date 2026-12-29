@@ -53,6 +53,7 @@ class ImportTest : ScreenFixture() {
         for (part in listOf("real.invalid:8888", "proxy.invalid", rule.name, "before", "U+202E", "U+200B",
             "{{body}}", screen.getString(R.string.http_warning), screen.getString(R.string.disabled),
             screen.getString(R.string.skip))) assertTrue(part, part in shown)
+        assertFalse("Show just the origin, without wrapping dots onto a separate line", "/..." in shown)
         for (part in listOf("login", "private", "invented-", "\u202e", "\u200b")) assertFalse(part in shown)
         assertTrue(app.config.load().destinations.isEmpty())
     }

@@ -71,11 +71,14 @@ class RuleEditActivity : RuleScreen() {
                     }
                 }
             }
-            action(R.string.add_condition, "addCondition") { edit(group.items.size) }.apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setCompoundDrawablesRelativeWithIntrinsicBounds(graphic(R.drawable.ic_plus, R.color.accent), null, null, null)
-                compoundDrawablePadding = dp(8)
-            }
+            addAction(R.string.add_condition, "addCondition") { edit(group.items.size) }
+        }
+    }
+
+    private fun addAction(title: Int, key: String, click: () -> Unit) {
+        action(title, key, onClick = click).apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(graphic(R.drawable.ic_plus, R.color.accent), null, null, null)
+            compoundDrawablePadding = dp(8)
         }
     }
 
@@ -115,7 +118,7 @@ class RuleEditActivity : RuleScreen() {
                 if (id !in selected) choice(id, title, "target${selected.size}", true)
                 showSelected()
             }
-            action(R.string.add_destination, "addDestination") {
+            addAction(R.string.add_destination, "addDestination") {
                 startActivityForResult(Intent(this, DestinationEditActivity::class.java), ADD_DESTINATION)
             }
             divider()
