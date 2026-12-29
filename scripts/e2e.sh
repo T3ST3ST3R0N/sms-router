@@ -88,8 +88,12 @@ queued_batch() {
     wait_status 'network=offline .*waiting=3 '
     if grep -q "^Sample$group" "$out"; then return 1; fi
     adb shell svc data enable
-    wait_status "network=$network "
-    adb shell cmd jobscheduler run -f "$app" 2
+    # Observe the server only. A forced job or a debug broadcast could wake the app.
+    for i in {1..120}; do
+        if [ "$(grep -c "^Sample$group" "$out" || true)" -ge 3 ]; then break; fi
+        sleep 1
+    done
+    test "$(grep -c "^Sample$group" "$out")" -eq 3
     wait_status "network=$network .*pending=0 waiting=0 failed=0 "
     sleep 12
     wait_status "network=$network "

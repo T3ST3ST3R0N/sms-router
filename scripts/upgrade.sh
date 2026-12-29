@@ -35,8 +35,12 @@ adb emu sms send 15550100 SampleOne
 wait_status 'network=offline .*pending=0 waiting=4 failed=0 '
 adb shell svc data enable
 adb shell svc wifi enable
-wait_status 'network=(validated|unvalidated) '
-adb shell cmd jobscheduler run -f "$app" 2
+# The upgraded app must drain its own queue after reconnection.
+for i in {1..120}; do
+    if [ "$(wc -l < "$out")" -ge 4 ]; then break; fi
+    sleep 1
+done
+test "$(wc -l < "$out")" = 4
 wait_status 'pending=0 waiting=0 failed=0 '
 sleep 12
 wait_status 'pending=0 waiting=0 failed=0 '
