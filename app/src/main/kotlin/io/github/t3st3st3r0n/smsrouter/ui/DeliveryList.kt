@@ -12,7 +12,7 @@ import kotlin.math.abs
 
 internal class Event(val at: Long, val kind: String, val sender: String, val detail: String,
                      val target: String?, val next: Long = 0, val failure: MessageStore.Failure? = null,
-                     val history: List<Event> = emptyList())
+                     val history: List<Event> = emptyList(), val waitingId: Long? = null)
 internal class BranchState(val id: String, val waiting: Int, val sent: Long?, val next: Long)
 internal class ActivityLog(val events: List<Event>, val branches: Map<String, BranchState>)
 
@@ -40,7 +40,7 @@ internal fun App.activityLog(home: Boolean): ActivityLog {
         ) {
             val id = it.getLong(0)
             id to Event(it.getLong(1), LogLine.RETRY, it.getString(2), it.getString(3).orEmpty(),
-                it.getString(4), it.getLong(5), history = attempts[id].orEmpty())
+                it.getString(4), it.getLong(5), history = attempts[id].orEmpty(), waitingId = id)
         }
         // A live delivery owns its attempts. Never infer identity from sender or time.
         val live = waiting.mapTo(hashSetOf()) { it.first }
@@ -96,6 +96,7 @@ abstract class DeliveryList : Screen() {
     }
 
     internal fun messageRows(events: List<Event>, names: Map<String, String>,
+                             retryWaiting: ((Long, Int) -> Unit)? = null,
                              actions: ((MessageStore.Failure, Int) -> Unit)? = null) {
         val locale = resources.configuration.locales[0]
         val clock = SimpleDateFormat("HH:mm", locale)
@@ -133,7 +134,7 @@ abstract class DeliveryList : Screen() {
                     if (actions != null && event.history.isNotEmpty()) {
                         val key = when {
                             event.failure != null -> "history$index"
-                            event.kind == LogLine.RETRY && event.next > 0 -> "waitingHistory${waitingIndex++}"
+                            event.waitingId != null -> "waitingHistory$waitingIndex"
                             else -> "attempts${attemptsIndex++}"
                         }
                         section(R.string.history, key, false) {
@@ -145,6 +146,7 @@ abstract class DeliveryList : Screen() {
                             }
                         }
                     }
+                    if (event.waitingId != null) retryWaiting?.invoke(event.waitingId, waitingIndex++)
                     if (event.failure != null && actions != null) actions(event.failure, index++)
                 }.flex()
             }.apply {

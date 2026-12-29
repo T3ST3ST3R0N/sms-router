@@ -314,6 +314,25 @@ class MessageStoreTest {
         assertEquals(3, store.due(now + 5 * MINUTE).size)
     }
 
+    @Test fun retryNowOnlyAdvancesTheSelectedWaitingDelivery() {
+        val (selected, other, failed) = deliver(sms("a"), "d1", "d2", "d3")
+        val later = System.currentTimeMillis() + 5 * MINUTE
+        store.markRetry(selected.id, later, "503")
+        store.markRetry(other.id, later, "500")
+        store.markFailed(failed.id, "400")
+        assertTrue(due().isEmpty())
+        assertTrue(store.retryNow(selected.id))
+        val retry = due().single()
+        assertEquals(selected.id, retry.id)
+        assertEquals(1, retry.attempts)
+        assertEquals("503", retry.lastResult)
+        store.markSent(selected.id, "200")
+        assertFalse(store.retryNow(selected.id))
+        assertFalse(store.retryNow(failed.id))
+        assertTrue(due().isEmpty())
+        assertEquals(other.id, store.due(later).single().id)
+    }
+
     @Test fun sendAgainResetsAttempts() {
         val (a, sent) = deliver(sms("a"), "d1", "d2")
         repeat(3) { store.markRetry(a.id, 0, "500") }

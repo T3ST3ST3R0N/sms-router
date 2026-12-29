@@ -1,6 +1,7 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -13,6 +14,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.view.*
+import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import io.github.t3st3st3r0n.smsrouter.health.Health
 import io.github.t3st3st3r0n.smsrouter.App
@@ -58,7 +60,16 @@ abstract class Screen : Activity() {
     private var container: LinearLayout? = null
     private var generation = 0
 
+    private data class Tab(val name: Int, val icon: Int, val key: String, val type: Class<out Screen>)
+
     companion object {
+        private const val FROM_TAB = "fromTab"
+        private val tabs = listOf(
+            Tab(R.string.home, R.drawable.ic_home, "home", HomeActivity::class.java),
+            Tab(R.string.rules, R.drawable.ic_rule, "rules", RulesActivity::class.java),
+            Tab(R.string.destinations, R.drawable.ic_dest, "destinations", DestinationsActivity::class.java),
+            Tab(R.string.log, R.drawable.ic_log, "log", LogActivity::class.java),
+        )
         internal const val SMS_REQUEST = 41
         internal var overrideConfig: Configuration? = null
         private val worker = Executors.newSingleThreadExecutor()
@@ -85,6 +96,7 @@ abstract class Screen : Activity() {
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            setBackgroundColor(getColor(R.color.paper))
             addView(page)
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -122,6 +134,28 @@ abstract class Screen : Activity() {
             }
         }
         render()
+        if (state == null && tab) enterTab(intent)
+    }
+
+    // Tapping Home usually brings its existing activity back to the front.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (tab) enterTab(intent)
+    }
+
+    internal var tabEnterOffset = 0
+        private set
+
+    private fun enterTab(intent: Intent) {
+        val from = intent.getIntExtra(FROM_TAB, -1)
+        if (from !in tabs.indices) return
+        val step = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) -dp(28) else dp(28)
+        tabEnterOffset = tabIndex.compareTo(from) * step
+        if (tabEnterOffset == 0 || !ValueAnimator.areAnimatorsEnabled()) return
+        page.animate().cancel()
+        page.translationX = tabEnterOffset.toFloat()
+        page.alpha = 0.65f
+        page.animate().translationX(0f).alpha(1f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
     }
 
     protected abstract fun render()
@@ -147,8 +181,8 @@ abstract class Screen : Activity() {
 
     internal fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
 
-    private val tab get() = this is HomeActivity || this is RulesActivity ||
-        this is DestinationsActivity || this is LogActivity
+    private val tabIndex = tabs.indexOfFirst { it.type == javaClass }
+    private val tab get() = tabIndex >= 0
 
     protected fun startPage(title: Int) {
         ready = false
@@ -174,7 +208,7 @@ abstract class Screen : Activity() {
     private fun navigation() {
         divider()
         row {
-            fun item(name: Int, icon: Int, key: String, type: Class<out Screen>) {
+            for ((name, icon, key, type) in tabs) {
                 val selected = type.isInstance(this@Screen)
                 val color = if (selected) R.color.accent else R.color.muted
                 button(getString(name), key) { if (!selected) go(type) }.apply {
@@ -189,10 +223,6 @@ abstract class Screen : Activity() {
                     compoundDrawablePadding = dp(2)
                 }.flex(if (key == "destinations") 1.55f else 1f)
             }
-            item(R.string.home, R.drawable.ic_home, "home", HomeActivity::class.java)
-            item(R.string.rules, R.drawable.ic_rule, "rules", RulesActivity::class.java)
-            item(R.string.destinations, R.drawable.ic_dest, "destinations", DestinationsActivity::class.java)
-            item(R.string.log, R.drawable.ic_log, "log", LogActivity::class.java)
         }
     }
 
@@ -505,11 +535,20 @@ abstract class Screen : Activity() {
         if (target == HomeActivity::class.java) {
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        val switchingTabs = tab && (target == HomeActivity::class.java || target == RulesActivity::class.java ||
-            target == DestinationsActivity::class.java || target == LogActivity::class.java)
-        if (switchingTabs) intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        if (!tab || tabs.none { it.type == target }) {
+            startActivity(intent)
+            return
+        }
+        // Only the page moves. Suppress both the new window opening and the old one closing.
+        intent.putExtra(FROM_TAB, tabIndex).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        if (Build.VERSION.SDK_INT >= 34 && this !is HomeActivity) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         startActivity(intent)
-        if (switchingTabs && this !is HomeActivity) finish()
+        if (this !is HomeActivity) {
+            finish()
+            if (Build.VERSION.SDK_INT < 34) overridePendingTransition(0, 0)
+        }
     }
 
     protected fun <T> async(network: Boolean = false, work: () -> T, done: (T) -> Unit) {

@@ -388,6 +388,11 @@ class MessageStore(private val db: Db) {
         if (erased) db.eraseOldPages()
     }
 
+    /** A manual retry advances the deadline without resetting the delivery's age or attempt count. */
+    internal fun retryNow(id: Long) = db.transaction {
+        it.change("UPDATE deliveries SET next_at = 0 WHERE id = ? AND state = 'WAITING'", id) > 0
+    }
+
     /** Makes a failed delivery wait again, as if it was new. */
     fun sendAgain(id: Long) {
         db.transaction {

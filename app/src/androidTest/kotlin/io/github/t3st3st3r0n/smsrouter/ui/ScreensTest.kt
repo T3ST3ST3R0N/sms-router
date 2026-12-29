@@ -250,6 +250,24 @@ class ScreensTest : ScreenFixture() {
         await { screen.getString(R.string.matched) in text("trace") && screen.getString(R.string.not_checked) !in text("trace") }
     }
 
+    @Test fun retryNowSendsAWaitingDeliveryBeforeItsDeadline() {
+        TinyServer().use { server ->
+            seed(d.copy(url = server.url))
+            delivery()
+            val id = app.messages.due(System.currentTimeMillis()).single().id
+            app.messages.markRetry(id, System.currentTimeMillis() + 300000, "503")
+            val response = server.serve { assertTrue("Your parcel is ready" in it.answer()) }
+            open(LogActivity::class.java)
+            click("retryWaiting0")
+            response.verify()
+            await { app.messages.counts().lastSentAt != null && ui {
+                screen.ready && screen.window.decorView.findViewWithTag<View>("retryWaiting0") == null
+            } }
+            click("attempts0")
+            assertNull(ui { screen.window.decorView.findViewWithTag<View>("retryWaiting0") })
+        }
+    }
+
     @Test fun failedDeliveryCanBeSentAgain() {
         TinyServer().use { server ->
             seed(d.copy(url = server.url))
@@ -614,6 +632,7 @@ class ScreensTest : ScreenFixture() {
         assertTrue(ui { view("branch-sample5").top < view("branch-sample").top })
         open(LogActivity::class.java)
         ui {
+            assertTrue(view("retryWaiting0").isShown)
             assertNull(screen.window.decorView.findViewWithTag<View>("retry0"))
             assertNull(screen.window.decorView.findViewWithTag<View>("discard0"))
         }
@@ -676,12 +695,32 @@ class ScreensTest : ScreenFixture() {
     }
 
     @Test fun switchingTabsLeavesOnlyHomeBehindTheCurrentTab() {
+        checkTabNavigation(1)
+    }
+
+    @Test fun persianTabMotionMirrorsTheNavigationBar() {
+        Screen.overrideConfig = Configuration().apply { setLocale(Locale("fa")) }
+        checkTabNavigation(-1)
+    }
+
+    private fun checkTabNavigation(forward: Int) {
         open(HomeActivity::class.java)
         val home = screen
+        assertEquals(0, ui { home.tabEnterOffset })
         try {
-            for ((key, type) in listOf("rules" to RulesActivity::class.java,
-                "destinations" to DestinationsActivity::class.java, "log" to LogActivity::class.java,
-                "rules" to RulesActivity::class.java)) {
+            for ((key, type, direction) in listOf(Triple("rules", RulesActivity::class.java, forward),
+                Triple("destinations", DestinationsActivity::class.java, forward),
+                Triple("log", LogActivity::class.java, forward),
+                Triple("rules", RulesActivity::class.java, -forward),
+                Triple("home", HomeActivity::class.java, -forward),
+                Triple("log", LogActivity::class.java, forward))) {
+                if (type == HomeActivity::class.java) {
+                    click(key)
+                    await { ui { home.ready && home.hasWindowFocus() } }
+                    screen = home
+                    assertEquals(direction, ui { home.tabEnterOffset.compareTo(0) })
+                    continue
+                }
                 val monitor = inst.addMonitor(type.name, null, false)
                 val previous = screen
                 try {
@@ -692,6 +731,7 @@ class ScreensTest : ScreenFixture() {
                 }
                 await { ui { screen.ready && screen.hasWindowFocus() } }
                 assertTrue(ui { screen.intent.flags and Intent.FLAG_ACTIVITY_NO_ANIMATION != 0 })
+                assertEquals(direction, ui { screen.tabEnterOffset.compareTo(0) })
                 if (previous !== home) assertTrue(ui { previous.isFinishing || previous.isDestroyed })
             }
             ui { screen.onBackPressed() }

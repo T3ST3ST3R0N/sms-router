@@ -83,6 +83,8 @@
     <string name="other">Connection failed.</string>
     <string name="regex_timeout">Regular expression took too long.</string>
     <string name="failed">Failed</string>
+    <string name="retry_now">Retry now</string>
+    <string name="retrying">Retrying…</string>
     <string name="retry">Send again</string>
     <string name="unchecked_warning">This rule could not be checked. The message may contain a one-time code. Send it anyway?</string>
     <string name="rule_issue">Rule check failed</string>

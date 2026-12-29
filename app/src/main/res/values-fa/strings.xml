@@ -83,6 +83,8 @@
     <string name="other">اتصال ناموفق بود.</string>
     <string name="regex_timeout">بررسی عبارت منظم بیش از حد طول کشید.</string>
     <string name="failed">ناموفق</string>
+    <string name="retry_now">تلاش دوباره</string>
+    <string name="retrying">در حال تلاش…</string>
     <string name="retry">ارسال دوباره</string>
     <string name="unchecked_warning">بررسی قانون ممکن نشد. شاید پیام حاوی رمز یک‌بارمصرف باشد. با این حال ارسال شود؟</string>
     <string name="rule_issue">بررسی قانون ناموفق بود</string>
