@@ -146,6 +146,46 @@ class ScreensTest : ScreenFixture() {
         assertEquals(screen.getString(R.string.working), text("status"))
     }
 
+    @Test fun addDestinationReturnsToTheSameUnsavedRule() {
+        open(RuleEditActivity::class.java)
+        type("name", rule.name)
+        click("advanced")
+        type("text", "Parcel {{sender}}")
+        click("stop")
+        val editor = screen
+        fun destination(save: Boolean) {
+            val monitor = inst.addMonitor(DestinationEditActivity::class.java.name, null, false)
+            try {
+                click("addDestination")
+                screen = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 10000)) as Screen
+                await { ui { screen.ready && screen.hasWindowFocus() } }
+                if (save) {
+                    type("name", d.name)
+                    type("url", d.url)
+                    click("save")
+                } else click("back")
+                await { ui { editor.hasWindowFocus() } }
+            } finally {
+                inst.removeMonitor(monitor)
+                screen = editor
+            }
+            assertEquals(rule.name, text("name"))
+            assertTrue(ui { view("text").isShown })
+            assertEquals("Parcel {{sender}}", text("text"))
+            assertTrue(app.config.rules().isEmpty())
+        }
+        destination(false)
+        assertTrue(app.config.load().destinations.isEmpty())
+        destination(true)
+        assertTrue(ui { (view("target0") as CompoundButton).isChecked })
+        assertEquals(d.name, text("target0"))
+        click("save")
+        await { app.config.rules().isNotEmpty() }
+        val saved = app.config.load()
+        assertTrue(saved.rules.single().stopAfterMatch)
+        assertEquals(listOf(saved.destinations.single().id), saved.rules.single().destinationIds)
+    }
+
     @Test fun brokenRegexCannotBeSaved() {
         seed()
         open(GroupActivity::class.java, rule.id)
@@ -647,6 +687,7 @@ class ScreensTest : ScreenFixture() {
                     inst.removeMonitor(monitor)
                 }
                 await { ui { screen.ready && screen.hasWindowFocus() } }
+                assertTrue(ui { screen.intent.flags and Intent.FLAG_ACTIVITY_NO_ANIMATION != 0 })
                 if (previous !== home) assertTrue(ui { previous.isFinishing || previous.isDestroyed })
             }
             ui { screen.onBackPressed() }

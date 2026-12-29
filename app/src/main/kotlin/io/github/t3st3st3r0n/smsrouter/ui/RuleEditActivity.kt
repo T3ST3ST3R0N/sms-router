@@ -4,6 +4,7 @@ import android.content.Intent
 import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Switch
 import io.github.t3st3st3r0n.smsrouter.R
 import io.github.t3st3st3r0n.smsrouter.core.*
 import java.util.UUID
@@ -11,13 +12,26 @@ import java.util.UUID
 internal fun Condition.asGroup() = this as? Condition.Group ?: Condition.Group(Condition.Mode.ALL, listOf(this))
 
 class RuleEditActivity : RuleScreen() {
+    private companion object {
+        const val EDIT_CONDITIONS = 1
+        const val ADD_DESTINATION = 2
+    }
+
     private lateinit var condition: Condition
+    private lateinit var selectNewDestination: (String, String) -> Unit
     private lateinit var conditions: LinearLayout
     private lateinit var original: Rule
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
+        if (requestCode == ADD_DESTINATION) {
+            val id = data?.getStringExtra("id") ?: return
+            val name = data.getStringExtra("name") ?: return
+            if (::selectNewDestination.isInitialized) selectNewDestination(id, name)
+            return
+        }
+        if (requestCode != EDIT_CONDITIONS) return
         val draft = data?.getStringExtra("draft") ?: return
         condition = ConfigCodec.ruleFromJson(draft).condition
         showConditions()
@@ -28,7 +42,7 @@ class RuleEditActivity : RuleScreen() {
         fun edit(index: Int) {
             startActivityForResult(Intent(this, GroupActivity::class.java)
                 .putExtra("focus", index)
-                .putExtra("draft", ConfigCodec.ruleToJson(original.copy(condition = group))), 1)
+                .putExtra("draft", ConfigCodec.ruleToJson(original.copy(condition = group))), EDIT_CONDITIONS)
         }
         conditions.removeAllViews()
         inside(conditions) {
@@ -67,7 +81,7 @@ class RuleEditActivity : RuleScreen() {
 
     override fun render() {
         secure()
-        startPage(R.string.edit_rule)
+        startPage(if (itemId == null) R.string.add_rule else R.string.edit_rule)
         async(work = { app.config.load() to app.config.lostDestinationIds() }) { (config, lost) ->
             val r = config.rules.find { it.id == itemId } ?: Rule(UUID.randomUUID().toString(), "", true,
                 Source.SMS, Condition.Group(Condition.Mode.ALL, emptyList()), emptyList())
@@ -79,18 +93,31 @@ class RuleEditActivity : RuleScreen() {
             showConditions()
             divider()
             val targets = heading(R.string.destinations)
-            if (config.destinations.isEmpty()) label(getString(R.string.no_destination))
-            // The rule keeps a destination that cannot be read now, because its messages wait for it.
-            val selected = config.destinations.mapIndexed { i, d ->
-                d.id to check(d.name, "target$i", d.id in r.destinationIds)
-            } + lost.filter { it in r.destinationIds }.mapIndexed { i, id ->
-                id to check(getString(R.string.locked_destination), "locked$i", true)
-            }
+            val selected = linkedMapOf<String, Switch>()
+            val choices = column {}
             fun showSelected() {
-                targets.text = getString(R.string.target_count, selected.count { it.second.isChecked })
+                targets.text = getString(R.string.target_count, selected.values.count { it.isChecked })
+            }
+            fun choice(id: String, title: String, key: String, checked: Boolean) {
+                inside(choices) {
+                    selected[id] = check(title, key, checked).apply { setOnClickListener { showSelected() } }
+                }
+            }
+            config.destinations.forEachIndexed { i, d ->
+                choice(d.id, d.name, "target$i", d.id in r.destinationIds)
+            }
+            // Keep unreadable destinations selected so their messages can wait for recovery.
+            lost.filter { it in r.destinationIds }.forEachIndexed { i, id ->
+                choice(id, getString(R.string.locked_destination), "locked$i", true)
             }
             showSelected()
-            selected.forEach { (_, box) -> box.setOnClickListener { showSelected() } }
+            selectNewDestination = { id, title ->
+                if (id !in selected) choice(id, title, "target${selected.size}", true)
+                showSelected()
+            }
+            action(R.string.add_destination, "addDestination") {
+                startActivityForResult(Intent(this, DestinationEditActivity::class.java), ADD_DESTINATION)
+            }
             divider()
             val skip = check(getString(R.string.skip), "skip", r.skipCodes)
             val stop = check(getString(R.string.stop), "stop", r.stopAfterMatch)
@@ -105,7 +132,7 @@ class RuleEditActivity : RuleScreen() {
             }
             fun draft() = r.copy(name = name.value().trim(), enabled = enabled.isChecked,
                 source = Source.entries[source.selectedItemPosition], condition = condition,
-                destinationIds = selected.filter { it.second.isChecked }.map { it.first },
+                destinationIds = selected.filterValues { it.isChecked }.keys.toList(),
                 skipCodes = skip.isChecked, stopAfterMatch = stop.isChecked, textTemplate = template.value())
             editorActions(R.string.try_rule, {
                 startActivity(Intent(this, RuleTestActivity::class.java)

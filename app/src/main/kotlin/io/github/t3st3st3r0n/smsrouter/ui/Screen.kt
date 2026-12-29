@@ -505,10 +505,11 @@ abstract class Screen : Activity() {
         if (target == HomeActivity::class.java) {
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+        val switchingTabs = tab && (target == HomeActivity::class.java || target == RulesActivity::class.java ||
+            target == DestinationsActivity::class.java || target == LogActivity::class.java)
+        if (switchingTabs) intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
         startActivity(intent)
-        if (tab && this !is HomeActivity && (target == HomeActivity::class.java ||
-                target == RulesActivity::class.java || target == DestinationsActivity::class.java ||
-                target == LogActivity::class.java)) finish()
+        if (switchingTabs && this !is HomeActivity) finish()
     }
 
     protected fun <T> async(network: Boolean = false, work: () -> T, done: (T) -> Unit) {

@@ -1,5 +1,6 @@
 package io.github.t3st3st3r0n.smsrouter.ui
 
+import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.widget.*
@@ -16,7 +17,7 @@ class DestinationEditActivity : Screen() {
 
     override fun render() {
         secure()
-        startPage(R.string.destination)
+        startPage(if (itemId == null) R.string.add_destination else R.string.destination)
         async(work = { app.config.load() }) { config ->
             val saved = config.destinations.find { it.id == id }
             val missing = id in config.incompleteIds || (itemId != null && saved == null)
@@ -189,6 +190,7 @@ class DestinationEditActivity : Screen() {
                     } else {
                         async(work = { app.config.saveDestination(target) }) {
                             runCatching { Pipeline.kick(app) }
+                            setResult(RESULT_OK, Intent().putExtra("id", target.id).putExtra("name", target.name))
                             finish()
                         }
                     }
