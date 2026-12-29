@@ -151,7 +151,11 @@ class ScreensTest : ScreenFixture() {
         type("name", rule.name)
         click("advanced")
         type("text", "Parcel {{sender}}")
-        click("stop")
+        ui {
+            val stop = view("stop") as CompoundButton
+            stop.performClick()
+            assertTrue(stop.isChecked)
+        }
         val editor = screen
         fun destination(save: Boolean) {
             val monitor = inst.addMonitor(DestinationEditActivity::class.java.name, null, false)
