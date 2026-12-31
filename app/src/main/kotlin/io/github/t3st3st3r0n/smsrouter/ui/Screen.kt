@@ -524,6 +524,19 @@ abstract class Screen : Activity() {
         })
     }
 
+    protected fun chooseSetup() {
+        val choices = arrayOf(R.string.scan_qr, R.string.paste_setup, R.string.manual_setup)
+        confirmation = AlertDialog.Builder(this).setTitle(R.string.add_setup)
+            .setItems(choices.map { getString(it) }.toTypedArray()) { _, index ->
+                when (choices[index]) {
+                    R.string.scan_qr -> go(ScanImportActivity::class.java)
+                    R.string.paste_setup -> go(ImportActivity::class.java)
+                    R.string.manual_setup -> go(DestinationEditActivity::class.java)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     protected fun confirm(message: String, accept: () -> Unit) {
         confirmation = AlertDialog.Builder(this).setMessage(message)
             .setNegativeButton(android.R.string.cancel, null)

@@ -13,7 +13,21 @@ import io.github.t3st3st3r0n.smsrouter.receive.InboxJobs
 import io.github.t3st3st3r0n.smsrouter.send.Pipeline
 import io.github.t3st3st3r0n.smsrouter.send.transportWarning
 
-class ImportActivity : RuleScreen() {
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.CaptureActivity
+import com.journeyapps.barcodescanner.ScanOptions
+
+class QrActivity : CaptureActivity() {
+    override fun onCreate(state: Bundle?) {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(state)
+    }
+}
+
+// Only this private entry point may launch the camera on entry. External links cannot request it.
+class ScanImportActivity : ImportActivity()
+
+open class ImportActivity : RuleScreen() {
     private var initialLink: String? = null
     private var picking = false
     private var saving = false
@@ -50,6 +64,7 @@ class ImportActivity : RuleScreen() {
         // Never consult caller extras, clip data, or any supplied file URI.
         intent = Intent(this, ImportActivity::class.java)
         super.onCreate(state)
+        if (state == null && this is ScanImportActivity) scan()
         page.isSaveFromParentEnabled = false
         page.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
@@ -60,9 +75,19 @@ class ImportActivity : RuleScreen() {
         if (link == null) paste() else preview { SetupLink.decode(link) }
     }
 
+    private fun scan() {
+        val intent = ScanOptions().setCaptureActivity(QrActivity::class.java)
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt(getString(R.string.scan_prompt))
+            .setOrientationLocked(false).setBeepEnabled(false).setBarcodeImageEnabled(false)
+            .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
+            .createScanIntent(this)
+        startActivityForResult(intent, 2)
+    }
+
     private fun paste() {
         startPage(R.string.import_setup)
-        label(getString(R.string.import_help))
+        action(R.string.scan_qr, "scan") { scan() }
         label(getString(R.string.review_hint))
         val input = field(R.string.paste_link, "link", secret = true)
         action(R.string.open_file, "file") {
@@ -87,6 +112,15 @@ class ImportActivity : RuleScreen() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 2) {
+            if (resultCode == RESULT_OK) {
+                val link = data?.getStringExtra(Intents.Scan.RESULT).orEmpty()
+                preview { SetupLink.decode(link) }
+            } else if (data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+                problem(R.string.camera_denied)
+            }
+            return
+        }
         if (!picking || requestCode != 1) return
         picking = false
         if (resultCode != RESULT_OK) return

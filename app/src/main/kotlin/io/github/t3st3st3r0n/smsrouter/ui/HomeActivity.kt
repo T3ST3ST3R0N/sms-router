@@ -68,6 +68,7 @@ class HomeActivity : DeliveryList() {
             column {
                 row {
                     label(getString(R.string.app_name), 19, R.color.white, true).flex()
+                    iconButton(R.drawable.ic_plus, R.string.add_setup, "add", R.color.white) { chooseSetup() }
                     iconButton(R.drawable.ic_set, R.string.settings, "settings", R.color.white) {
                         go(SettingsActivity::class.java)
                     }.atEdge(start = false)
@@ -137,8 +138,7 @@ class HomeActivity : DeliveryList() {
                     // The guide asks for the SMS permission first, so it is the main way to start.
                     action(R.string.guide, "guide", ids.isEmpty()) { go(SetupActivity::class.java) }
                     if (ids.isEmpty()) {
-                        action(R.string.import_setup, "importSetup") { go(ImportActivity::class.java) }
-                        action(R.string.add_destination, "setup") { go(DestinationEditActivity::class.java) }
+                        action(R.string.add_destination, "setup") { chooseSetup() }
                     } else action(R.string.add_rule, "setup", true) { go(RuleEditActivity::class.java) }
                 }.pad(20, 12)
             }

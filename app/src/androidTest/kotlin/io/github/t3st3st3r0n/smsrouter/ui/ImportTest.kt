@@ -12,6 +12,7 @@ import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import com.google.zxing.client.android.Intents
 import android.widget.EditText
 import android.widget.TextView
 import io.github.t3st3st3r0n.smsrouter.R
@@ -43,6 +44,42 @@ class ImportTest : ScreenFixture() {
             else -> ""
         }
         read(screen.page)
+    }
+
+    @Test fun addMenuOffersScanPasteAndManualSetup() {
+        for (page in listOf(HomeActivity::class.java, DestinationsActivity::class.java)) {
+            open(page)
+            click("add")
+            ui {
+                val list = screen.confirmation!!.listView
+                val titles = listOf(R.string.scan_qr, R.string.paste_setup, R.string.manual_setup)
+                assertEquals(titles.map { screen.getString(it) }, (0 until list.count).map { list.getItemAtPosition(it) })
+                screen.confirmation!!.dismiss()
+            }
+        }
+    }
+
+    private fun scanResult(code: Int, result: Intent) {
+        val monitor = inst.addMonitor(QrActivity::class.java.name, Instrumentation.ActivityResult(code, result), true)
+        try {
+            click("scan")
+            await { monitor.hits == 1 }
+            inst.waitForIdleSync()
+        } finally { inst.removeMonitor(monitor) }
+    }
+
+    @Test fun scanUsesReviewAndPermissionDenialKeepsPasteAvailable() {
+        open(ImportActivity::class.java)
+        scanResult(Activity.RESULT_CANCELED, Intent().putExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, true))
+        await { text("error") == screen.getString(R.string.camera_denied) }
+        assertTrue(ui { view("link").isEnabled })
+        scanResult(Activity.RESULT_OK, Intent().putExtra(Intents.Scan.RESULT, "https://example.invalid/private"))
+        await { ui { screen.ready } && text("error").isNotEmpty() }
+        assertFalse("private" in contents())
+        scanResult(Activity.RESULT_OK, Intent().putExtra(Intents.Scan.RESULT, SetupLink.encode(incoming, SetupLink.WEB_PAGE)))
+        await { "real.invalid:8888" in contents() }
+        assertFalse("invented-token" in contents())
+        assertTrue(app.config.load().destinations.isEmpty())
     }
 
     @Test fun linkShowsRulesAndHostBeforeSaving() {

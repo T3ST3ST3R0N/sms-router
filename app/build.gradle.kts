@@ -34,6 +34,10 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.zxing.embedded)
+    implementation(libs.zxing.core)
+    // The scanner uses AndroidX for camera permissions but omits it from its POM.
+    implementation(libs.androidx.activity)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

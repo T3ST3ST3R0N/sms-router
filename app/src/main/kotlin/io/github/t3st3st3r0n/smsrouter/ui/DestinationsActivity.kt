@@ -12,7 +12,7 @@ class DestinationsActivity : Screen() {
     override fun render() {
         startPage(R.string.destinations)
         if (itemId == "test") label(getString(R.string.send_test_hint))
-        addButton(R.string.add_destination) { go(DestinationEditActivity::class.java) }
+        addButton(R.string.add_destination) { chooseSetup() }
         async(work = {
             val config = app.config.load()
             val failures = app.messages.failures().groupBy { it.destinationId }

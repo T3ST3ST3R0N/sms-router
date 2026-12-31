@@ -1,16 +1,16 @@
 # Setup links and QR codes for a panel
 
-A web panel can fill SMS Router for a user without asking them to type servers and rules. The panel makes a setup link, shows it as a QR code or a button, and the phone does the rest. SMS Router itself does not draw QR codes and does not use the camera.
+A web panel can fill SMS Router for a user without asking them to type servers and rules. The panel makes a setup link, shows it as a QR code or a button, and the phone does the rest. SMS Router can scan the code directly or accept a pasted link.
 
 The link format is version 1, described in [setup-link.md](setup-link.md). This page is the short path for a panel.
 
 ## What the user does
 
 1. Install SMS Router.
-2. Scan the QR code with the phone camera, or open the link.
-3. The [setup page](https://t3st3st3r0n.github.io/sms-router/setup) opens. The part after `#` stays in the browser. It is not sent to the web server.
-4. The user taps **Open in SMS Router**, checks the hosts and rules, and taps **Add to SMS Router**.
-5. If the camera cannot open the app, the user can copy the link and paste it in SMS Router under **Import from link or file**.
+2. Tap **+** on Home. Choose **Scan QR code** and allow camera access, or choose **Paste setup link**.
+3. Check the hosts and rules and tap **Add to SMS Router**.
+
+Alternatively, use the phone camera or open the link in a browser. On the [setup page](https://t3st3st3r0n.github.io/sms-router/setup), tap **Open in SMS Router**. The part after `#` stays in the browser until the user opens the app or copies the link. It is not sent to the web server.
 
 The app never replaces rules or destinations that are already on the phone. It only adds the new ones, after the user agrees.
 
