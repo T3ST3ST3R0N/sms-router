@@ -50,6 +50,8 @@
   </main>
   <script>
     (() => {
+      // A second setup link in the same tab can change only the fragment.
+      window.addEventListener("hashchange", () => location.reload())
       const fragment = location.hash.slice(1)
       const link = fragment ? "https://t3st3st3r0n.github.io/sms-router/setup#" + fragment : ""
       if (fragment) history.replaceState(null, "", location.pathname)
