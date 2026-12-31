@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.9.3 (4) - unreleased
+## 0.9.4 (5) - pre-release
+
+- Tap **+** on Home or **Add destination** in Destinations to scan a QR code, paste a link or set up a destination manually.
+- Scan setup codes inside SMS Router. Camera access is optional and requested only when scanning.
+- Review destinations and rules before saving. Paste a setup link or open a file if camera access is unavailable.
+
+## 0.9.3 (4) - pre-release
 
 - Explain how to scan a setup QR code or paste a setup link, and offer import on the first Home screen.
 - Copy a setup link from the setup page if the app does not open.

@@ -68,7 +68,7 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
 
 ## Test release, then final release
 
-1. Review the changes, including every workflow and signing command. Merge only the approved version into `main`. Check Actions is green and the fingerprint matches. The test version in `app/build.gradle.kts` is `versionName = "0.9.3"`, `versionCode = 4`. Never reuse a code from a distributed build, including a draft. Leave the application ID unchanged.
+1. Review the changes, including every workflow and signing command. Merge only the approved version into `main`. Check Actions is green and the fingerprint matches. The test version in `app/build.gradle.kts` is `versionName = "0.9.4"`, `versionCode = 5`. Never reuse a code from a distributed build, including a draft. Leave the application ID unchanged.
 
 2. Only when ready to start signing, tag the exact reviewed commit. Run one release at a time. Stop if the commit, version or fingerprint differs.
 
@@ -86,7 +86,7 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
    Continue only after `Fingerprint matches`.
 
    ```bash
-   tag=v0.9.3
+   tag=v0.9.4
    git tag -a "$tag" origin/main -m "SMS Router $tag"
    git push origin "refs/tags/$tag"
    ```
@@ -99,9 +99,9 @@ Only the owner does this. A tag starts Actions. A reviewer allows signing. The o
    sha256sum --check sms-router.apk.sha256
    ```
 
-   Expect `sms-router.apk: OK`. Review notes, mark 0.9.3 as a **pre-release**, and keep it in draft unless publication is separately approved. Use this same signed APK for the [phone test](phones.md). A draft or pre-release will not appear in the app's latest stable release check.
+   Expect `sms-router.apk: OK`. Review notes, mark 0.9.4 as a **pre-release**, and keep it in draft unless publication is separately approved. Use this same signed APK for the [phone test](phones.md). A draft or pre-release will not appear in the app's latest stable release check.
 
-5. After both phones pass and the owner approves the final review, change the name to `1.0.0`, raise the code to at least `5`, update the changelog and repeat steps 1-4 with `tag=v1.0.0`. Install over 0.9.3 without uninstalling. Check rules, destinations and delivery. Clear pre-release, mark as latest and click Publish release only with final approval. Check the public files and checksum and try Settings on a phone still running 0.9.3.
+5. After both phones pass and the owner approves the final review, change the name to `1.0.0`, raise the code to at least `6`, update the changelog and repeat steps 1-4 with `tag=v1.0.0`. Install over 0.9.4 without uninstalling. Check rules, destinations and delivery. Clear pre-release, mark as latest and click Publish release only with final approval. Check the public files and checksum and try Settings on a phone still running 0.9.4.
 
 ## Stop or recover
 
