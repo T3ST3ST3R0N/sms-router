@@ -18,7 +18,10 @@
     p { margin:0 0 1rem }
     button,a { display:block; font:inherit; font-weight:600; min-height:3rem; padding:.55rem 0; color:var(--accent); cursor:pointer }
     button { border:0; width:100%; background:var(--accent); color:var(--paper); border-radius:2rem }
+    button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent) }
     button:disabled { opacity:.55; cursor:default }
+    .ready { display:none }
+    .ready.on { display:block }
   </style>
 </head>
 <body>
@@ -26,27 +29,52 @@
   <main>
     <section>
       <p>پیش از افزودن تنظیمات، سرورها و قانون‌ها را در برنامه بررسی کنید. پیوند ممکن است اطلاعات محرمانه داشته باشد. آن را به اشتراک نگذارید.</p>
-      <button disabled>باز کردن در SMS Router</button>
-      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases/latest" target="_blank" rel="noreferrer">دریافت برنامه</a>
-      <p class="missing">پیوند کامل راه‌اندازی را باز کنید.</p>
+      <div class="ready">
+        <p>اگر SMS Router نصب است، آن را باز کنید. اگر نصب نیست، برنامه را بگیرید و همین کد QR را دوباره اسکن کنید. اگر برنامه باز نشد، پیوند را کپی کنید و در SMS Router جای‌گذاری کنید.</p>
+        <button class="open" disabled>باز کردن در SMS Router</button>
+        <button class="copy secondary" disabled>کپی پیوند راه‌اندازی</button>
+      </div>
+      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases" target="_blank" rel="noreferrer">دریافت برنامه</a>
+      <p class="missing">پیوند کامل راه‌اندازی را باز کنید یا کد QR را اسکن کنید.</p>
     </section>
     <section lang="en" dir="ltr">
       <p>Review the servers and rules in the app before adding them. This link may contain secrets. Keep it private.</p>
-      <button disabled>Open in SMS Router</button>
-      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases/latest" target="_blank" rel="noreferrer">Get the app</a>
-      <p class="missing">Open a complete setup link.</p>
+      <div class="ready">
+        <p>If SMS Router is installed, open it. If it is not installed, get the app and scan the same QR code again. If the app does not open, copy the link and paste it in SMS Router.</p>
+        <button class="open" disabled>Open in SMS Router</button>
+        <button class="copy secondary" disabled>Copy setup link</button>
+      </div>
+      <a href="https://github.com/T3ST3ST3R0N/sms-router/releases" target="_blank" rel="noreferrer">Get the app</a>
+      <p class="missing">Open a complete setup link, or scan its QR code.</p>
     </section>
   </main>
   <script>
     (() => {
+      // A second setup link in the same tab can change only the fragment.
+      window.addEventListener("hashchange", () => location.reload())
       const fragment = location.hash.slice(1)
+      const link = fragment ? "https://t3st3st3r0n.github.io/sms-router/setup#" + fragment : ""
       if (fragment) history.replaceState(null, "", location.pathname)
       if (fragment.length + "smsrouter://setup/".length > 65536 ||
           !/^v[1-9][0-9]*\.[A-Za-z0-9_-]+$/.test(fragment)) return
       for (const note of document.querySelectorAll(".missing")) note.hidden = true
-      for (const button of document.querySelectorAll("button")) {
+      for (const box of document.querySelectorAll(".ready")) box.classList.add("on")
+      for (const button of document.querySelectorAll("button.open")) {
         button.disabled = false
         button.addEventListener("click", () => location.replace("smsrouter://setup/" + fragment))
+      }
+      for (const button of document.querySelectorAll("button.copy")) {
+        const english = button.closest("[lang=en]")
+        button.disabled = false
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(link)
+            button.textContent = english ? "Setup link copied" : "پیوند کپی شد"
+          } catch (_) {
+            button.textContent = english ? "Copy failed. Scan the QR code again."
+              : "کپی نشد. کد QR را دوباره اسکن کنید."
+          }
+        })
       }
     })()
   </script>
