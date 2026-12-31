@@ -11,7 +11,7 @@ Forward selected SMS from Android 8 or later to your server, Telegram, ntfy, Dis
 1. When a build is published, download `sms-router.apk` and its `.sha256` file from Releases above. Check the source and compare the checksum, for example with `sha256sum -c sms-router.apk.sha256`. Stop if it differs. A matching checksum checks file integrity only.
 2. Open the APK. Android warns about installing unknown apps. If you trust this build, choose **Allow from this source** for this browser or file manager only for this install. Turn that permission off afterwards.
 3. Play Protect may block downloaded apps with SMS access. Keep scanning on whenever possible. If the warning is specifically about this restriction and you verified the APK, you can temporarily turn off **Scan apps with Play Protect** in Play Store > profile > Play Protect > Settings, if allowed. Retry once. **Turn scanning back on immediately, even if installation fails.** Stop if another warning appears or the block remains.
-4. Open Guided setup. If SMS access is blocked, try Android Settings > Apps > SMS Router > three dots > Allow restricted settings, then Permissions > SMS > Allow. Menu names vary. Allow alerts, check battery limits and add a trusted HTTPS destination. Test it, then create and test a rule. No rule means no automatic forwarding.
+4. Open Guided setup. If SMS access is blocked, try Android Settings > Apps > SMS Router > three dots > Allow restricted settings, then Permissions > SMS > Allow. Menu names vary. Allow alerts, check battery limits and add a trusted HTTPS destination. Test it, then create and test a rule. No rule means no automatic forwarding. If a service showed a QR code or setup link, scan it with the phone camera or paste it in **Import from link or file**, then check the hosts and rules before adding them.
 
 ## What can go wrong
 
@@ -27,7 +27,7 @@ The unsigned release APK is about 219 KB. On an Android 14 emulator (x86_64, deb
 
 The app contacts configured destinations, proxies and the optional heartbeat server. Only tapping **Settings > Check for updates** asks `api.github.com` for the latest stable release. GitHub sees the connection IP. Open `github.com` yourself from the result to download an update. Install it over the old version. The app never downloads or installs updates.
 
-In Settings, review hosts and rules before importing a [setup link or file](docs/setup-link.md). Export saves rules and destinations. Queued messages stay on the phone. Even without secrets, rules and templates may contain private data. Exports with secrets are readable by anyone holding the file.
+In Settings, review hosts and rules before importing a [setup link or file](docs/setup-link.md). A service can show that link as a QR code. Scan it with the phone camera. The app does not need camera access. Export saves rules and destinations. Queued messages stay on the phone. Even without secrets, rules and templates may contain private data. Exports with secrets are readable by anyone holding the file. A panel that makes these links can follow [the panel notes](docs/panel-setup.md).
 
 ## Build
 

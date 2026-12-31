@@ -136,8 +136,10 @@ class HomeActivity : DeliveryList() {
                 column {
                     // The guide asks for the SMS permission first, so it is the main way to start.
                     action(R.string.guide, "guide", ids.isEmpty()) { go(SetupActivity::class.java) }
-                    if (ids.isEmpty()) action(R.string.add_destination, "setup") { go(DestinationEditActivity::class.java) }
-                    else action(R.string.add_rule, "setup", true) { go(RuleEditActivity::class.java) }
+                    if (ids.isEmpty()) {
+                        action(R.string.import_setup, "importSetup") { go(ImportActivity::class.java) }
+                        action(R.string.add_destination, "setup") { go(DestinationEditActivity::class.java) }
+                    } else action(R.string.add_rule, "setup", true) { go(RuleEditActivity::class.java) }
                 }.pad(20, 12)
             }
             problems(model.health)

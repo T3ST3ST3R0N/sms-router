@@ -268,6 +268,7 @@
     <string name="vendor_other">In Settings, find SMS Router under Apps. Check its battery usage and allow background activity if available.</string>
     <string name="import_setup">Import from link or file</string>
     <string name="review_hint">Only use a setup you trust. Check each server and rule. New rules go after your current rules.</string>
+    <string name="import_help">If a service showed a QR code, scan it with the phone camera. The setup page opens SMS Router. You can also paste the setup link here.</string>
     <string name="paste_link">Paste setup link</string>
     <string name="open_file">Choose a file</string>
     <string name="review_setup">Review setup</string>

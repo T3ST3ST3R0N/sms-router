@@ -1,6 +1,6 @@
 # Setup links
 
-A setup link holds destinations and rules for SMS Router. Any service can make one, as a link or a QR code, so that its users do not have to type the setup by hand. The app shows what the link contains and adds it only after the user agrees. It never changes or replaces existing items.
+A setup link holds destinations and rules for SMS Router. Any service can make one, as a link or a QR code, so that its users do not have to type the setup by hand. The app shows what the link contains and adds it only after the user agrees. It never changes or replaces existing items. SMS Router does not draw QR codes and does not use the camera. A panel that wants to show a code can follow [panel-setup.md](panel-setup.md).
 
 This page describes version 1. A file exported by the app contains the same link as text.
 

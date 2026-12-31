@@ -210,4 +210,19 @@ class SetupLinkTest {
         assertEquals(ConfigCodec.fromJson(Json.parse(json)), c)
         assertEquals("https://example.com/hook", c.destinations.single().url)
     }
+
+    @Test fun examplesInThePanelDocsWork() {
+        val docs = File("../docs/panel-setup.md").readText()
+        val blocks = Regex("""```json\n(.*?)\n```""", RegexOption.DOT_MATCHES_ALL).findAll(docs).map { it.groupValues[1] }.toList()
+        val links = Regex("""\Q$web\E[A-Za-z0-9_-]+""").findAll(docs).map { it.value }.toList()
+        assertEquals(2, blocks.size)
+        assertEquals(blocks.size, links.size)
+        blocks.zip(links).forEach { (json, link) ->
+            assertEquals(ConfigCodec.fromJson(Json.parse(json)), SetupLink.decode(link))
+            assertTrue(link.length < 500)
+        }
+        val deposit = SetupLink.decode(links[1])
+        assertEquals(false, deposit.rules.single().skipCodes)
+        assertEquals("BANK", (deposit.rules.single().condition as Condition.Sender).value)
+    }
 }

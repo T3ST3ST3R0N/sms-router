@@ -62,6 +62,7 @@ class ImportActivity : RuleScreen() {
 
     private fun paste() {
         startPage(R.string.import_setup)
+        label(getString(R.string.import_help))
         label(getString(R.string.review_hint))
         val input = field(R.string.paste_link, "link", secret = true)
         action(R.string.open_file, "file") {

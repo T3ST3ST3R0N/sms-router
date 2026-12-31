@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 (4) - unreleased
+
+- Explain how to scan a setup QR code or paste a setup link, and offer import on the first Home screen.
+- Copy a setup link from the setup page if the app does not open.
+- Document how a panel makes setup links and QR codes.
+
 ## 0.9.2 (3) - unreleased
 
 - Slide pages in from the selected tab's side, including Home. Mirror the motion in Persian and keep the bottom bar still.
